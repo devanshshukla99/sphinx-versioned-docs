@@ -3,7 +3,7 @@ import logging
 import os
 import pathlib
 import shutil
-from sphinx_versioned.lib import TempDir
+from tempfile import TemporaryDirectory
 from typing import NotRequired, TypedDict
 
 from rich import print as rich_print
@@ -175,109 +175,72 @@ class VersionedDocs:
             """)
         return
 
-    def _build(self, tag, _prebuild: bool = False) -> bool:
-        """Internal build method which actually carries out the pre-build/build transctions
-        inside a temporary directory then copy the asset files to the output directory
+    def _build(self, name: str, versions: BuiltVersions | None = None) -> None:
+        """Internal build method which carries out the pre-build or build
+        inside a temporary directory, then copies the files to the output directory
         if it's not a pre-build.
 
         Parameters
         ----------
-        tag : :class:`git.Branch` or :class:`git.Tag`
-            Branch/tag to build.
-        _prebuild : :class:`bool`
-            Variable to perform/skip pre-builds for selected/all versions.
-
-        Returns
-        -------
-        :class:`bool`
+        name : :class:`str`
+            Branch, tag or commit to build.
+        versions : :class:`sphinx_versioned.versions.BuiltVersions` or None
+            Versions to link in the flyout menu. Omit for a pre-build.
         """
-        # Checkout tag/branch
-        self.versions.checkout(tag)
-        EventHandlers.CURRENT_VERSION = tag
-
-        with TempDir() as temp_dir:
-            log.debug(f"Checking out the tag in temporary directory: {temp_dir}")
-            source = str(self.local_conf.parent)
-            target = temp_dir
-            argv = (source, target)
-            argv += self._additional_args
-            result = build_main(argv)
-            if result != 0:
+        with (
+            self.versions.checked_out(name),
+            TemporaryDirectory(suffix="sphinx_versioned") as target,
+        ):
+            EventHandlers.CURRENT_VERSION = name
+            EventHandlers.VERSIONS = versions
+            if build_main((str(self.local_conf.parent), target, *self._additional_args)) != 0:
                 raise SphinxError
 
-            if _prebuild:
-                log.info(f"pre-build succeded for {tag} :)")
-                return True
-
-            output_with_tag = self.output_dir / tag
-            if not output_with_tag.exists():
-                output_with_tag.mkdir(parents=True, exist_ok=True)
-
-            shutil.copytree(temp_dir, output_with_tag, False, None, dirs_exist_ok=True)
-            log.info(f"build succeded for {tag} ;)")
-            return True
+            if versions is not None:
+                shutil.copytree(target, self.output_dir / name, dirs_exist_ok=True)
 
     def prebuild(self) -> None:
         """Pre-build workflow.
 
-        Method to pre-build the selected/all branches in a temporary environment. Essentially, it builds
-        the various selected/all branches with the vanilla sphinx-build method and pass-on the branches
-        which ends up successful in vanilla sphinx-build.
+        When enabled, pre-build the selected branches in a temporary environment
+        and pass on the branches which build successfully with vanilla sphinx-build.
 
         The method carries out the transaction via the internal build method
         :meth:`~sphinx_versioned.build.VersionedDocs._build`.
         """
         if not self.prebuild_branches:
-            log.info("No pre-builing...")
             self._versions_to_build = self._versions_to_pre_build
             return
 
-        log.debug("Pre-building...")
-
-        # get active branch
-        self._active_branch = self.versions.active_branch
-
+        self._versions_to_build = []
         for tag in self._versions_to_pre_build:
-            log.info(f"pre-building: {tag}")
+            log.info("pre-building: %s", tag.name)
             try:
-                self._build(tag, _prebuild=True)
-                self._versions_to_build.append(tag)
+                self._build(tag.name)
             except SphinxError:
-                log.critical(f"Pre-build failed for {tag}")
-            finally:
-                # restore to active branch
-                self.versions.checkout(self._active_branch.name)
-
-        log.info(f"Prebuilding successful for {', '.join([x.name for x in self._versions_to_build])}")
-        return
+                log.critical("Pre-build failed for %s", tag.name)
+            else:
+                self._versions_to_build.append(tag)
 
     def build(self) -> None:
         """Build workflow.
 
-        Method to build the branch in a temporary directory with the modified
-        :class:`sphinx_versioned.lib.ConfigInject` and injectes the versions flyout menu to the
+        Build the branch in a temporary directory with the modified
+        :class:`sphinx_versioned.lib.ConfigInject` and inject the versions flyout menu into the
         footer or the sidebars.
 
         The method carries out the transaction via the internal build method
         :meth:`~sphinx_versioned.build.VersionedDocs._build`.
         """
-        # get active branch
-        self._active_branch = self.versions.active_branch
-
-        self._built_version = []
-        EventHandlers.VERSIONS = BuiltVersions(self._versions_to_build, self.versions.build_directory)
-
+        self._built_version: list[Version] = []
+        versions = BuiltVersions(self._versions_to_build, self.versions.build_directory)
         for tag in self._versions_to_build:
-            log.info(f"Building: {tag}")
+            log.info("Building: %s", tag.name)
             try:
-                self._build(tag.name)
-                self._built_version.append(tag)
-            except SphinxError:
-                log.error(f"build failed for {tag}")
-                exit(-1)
-            finally:
-                # restore to active branch
-                self.versions.checkout(self._active_branch)
-        return
+                self._build(tag.name, versions)
 
-    pass
+            except SphinxError:
+                log.error("build failed for %s", tag.name)
+                raise SystemExit(-1)
+
+            self._built_version.append(tag)

@@ -4,6 +4,7 @@ import git
 import pytest
 
 from sphinx_versioned.build import VersionedDocs
+from sphinx_versioned.versions import BuiltVersions, GitVersions
 
 
 @pytest.fixture
@@ -31,6 +32,24 @@ def project(tmp_path):
         "force_branches": False,
         "quite": True,
         "verbose": False,
+    }
+
+
+def test_version_links(project):
+    repo, options = project
+    repo.create_head("feature/docs")
+    repo.git.tag("--no-sign", "v1")
+    repo.git.checkout("--detach", "main")
+    versions = GitVersions(repo.working_tree_dir, options["output_dir"], True)
+    built = BuiltVersions(versions.all_versions, versions.build_directory)
+    commit = repo.head.commit.hexsha
+
+    assert built.tags == {"v1": "../v1/index.html"}
+    assert built.branches == {
+        "feature/docs": "../feature/docs/index.html",
+        "main": "../main/index.html",
+        "release": "../release/index.html",
+        commit: f"../{commit}/index.html",
     }
 
 
@@ -67,3 +86,26 @@ def test_build_reads_current_options(project, monkeypatch):
     monkeypatch.setattr("sphinx_versioned.build.build_main", build)
     docs.prebuild()
     assert calls == [("-vv",)]
+
+
+def test_detached_prebuild_failure(project, monkeypatch):
+    repo, options = project
+    repo.git.checkout("--detach", "main")
+    original = repo.head.commit
+    targets = []
+
+    def build(argv):
+        target = Path(argv[1])
+        targets.append(target)
+        asset = target / "readonly"
+        asset.write_text("asset")
+        asset.chmod(0o444)
+        return int(repo.head.commit == original)
+
+    monkeypatch.setattr("sphinx_versioned.build.build_main", build)
+    result = VersionedDocs(dict(options, select_branches=["main", "release"], prebuild_branches=True))
+    assert [version.name for version in result._built_version] == ["release"]
+    assert repo.head.is_detached
+    assert repo.head.commit == original
+    assert len(targets) == 3
+    assert all(not target.exists() for target in targets)
