@@ -1,8 +1,8 @@
 import fnmatch
 import logging
-import os
-import pathlib
 import shutil
+from contextlib import chdir, nullcontext
+from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import NotRequired, TypedDict
 
@@ -22,13 +22,13 @@ log = logging.getLogger(__name__)
 class BuildConfig(TypedDict):
     """Options accepted by VersionedDocs from the CLI or Python callers."""
 
-    git_root: str | pathlib.Path | None
-    output_dir: str | pathlib.Path
-    local_conf: str | pathlib.Path
+    git_root: str | Path | None
+    output_dir: str | Path
+    local_conf: str | Path
     force_branches: bool
     quite: bool
     verbose: bool
-    chdir: NotRequired[str | pathlib.Path | None]
+    chdir: NotRequired[str | Path | None]
     main_branch: NotRequired[str | None]
     select_branches: NotRequired[list[str] | None]
     exclude_branches: NotRequired[list[str] | None]
@@ -85,9 +85,18 @@ class VersionedDocs:
 
     def __init__(self, config: BuildConfig, debug: bool = False) -> None:
         self.config = config
-        self.chdir = config.get("chdir") or os.getcwd()
-        self.output_dir = pathlib.Path(config["output_dir"])
-        self.local_conf = pathlib.Path(config["local_conf"])
+        directory = config.get("chdir")
+
+        self.chdir = Path(directory).absolute() if directory else Path.cwd()
+        base = self.chdir if directory else Path()
+        self.output_dir = base / config["output_dir"]
+        self.local_conf = base / config["local_conf"]
+
+        with chdir(self.chdir) if directory else nullcontext():
+            self._run(debug)
+
+    def _run(self, debug: bool) -> None:
+        config = self.config
         self._handle_paths()
 
         self._versions_to_pre_build = select_versions(

@@ -74,6 +74,21 @@ def test_debug_build_config(project):
     assert not list(docs.output_dir.iterdir())
 
 
+@pytest.mark.parametrize("git_root", [None, "."])
+def test_chdir_build(project, git_root: str | None, monkeypatch: pytest.MonkeyPatch) -> None:
+    repo, options = project
+    root = Path(repo.working_dir)
+    monkeypatch.chdir(root.parent)
+    options.update({"chdir": root.name, "git_root": git_root, "local_conf": "docs", "output_dir": "output"})
+
+    docs = VersionedDocs(options)
+
+    assert Path.cwd() == root.parent
+    assert docs.local_conf == root / "docs" / "conf.py"
+    assert (docs.output_dir / "release" / "index.html").is_file()
+    assert docs.output_dir == root / "output"
+
+
 def test_build_reads_current_options(project, monkeypatch):
     _, options = project
     docs = VersionedDocs(options, debug=True)
