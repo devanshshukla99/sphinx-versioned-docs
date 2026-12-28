@@ -151,16 +151,14 @@ class VersionedDocs:
 
         log.success(f"main branch: `{self.main_branch}`; generating top-level `index.html`")
         with open(self.output_dir / "index.html", "w") as findex:
-            findex.write(
-                f"""
+            findex.write(f"""
                 <!DOCTYPE html>
                 <html>
                 <head>
                 <meta http-equiv="refresh" content="0; url =
                 {self.main_branch}/index.html" />
                 </head>
-            """
-            )
+            """)
         return
 
     def _build(self, tag, _prebuild: bool = False) -> bool:
