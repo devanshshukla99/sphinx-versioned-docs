@@ -3,6 +3,7 @@ import fnmatch
 import shutil
 import pathlib
 from sphinx import application
+from sphinx import config as sphinx_config
 from sphinx.errors import SphinxError
 from sphinx.cmd.build import build_main
 
@@ -56,6 +57,8 @@ class VersionedDocs:
 
         # Adds our extension to the sphinx-config
         application.Config = ConfigInject
+        # Sphinx >= 9.0 creates the config object inside `sphinx.config`
+        sphinx_config.Config = ConfigInject
 
         self.build()
 

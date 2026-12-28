@@ -8,7 +8,7 @@ on:
 
 jobs:
   legacy-build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     strategy:
       matrix:
         python-version: ["3.9"]
@@ -34,10 +34,10 @@ jobs:
     strategy:
       matrix:
         include:
-          - os: ubuntu-latest
+          - os: ubuntu-24.04
             python-version: "3.8"
             toxenv: py38
-          - os: ubuntu-latest
+          - os: ubuntu-24.04
             python-version: "3.9"
             toxenv: py39
           - os: ubuntu-latest
