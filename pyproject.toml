@@ -60,16 +60,23 @@ include = ["sphinx_versioned", "sphinx_versioned.*"]
 sphinx_versioned = ["_static/*.js", "_static/*.css", "_static/*.woff", "_templates/*.html"]
 
 [tool.pytest.ini_options]
-norecursedirs = [".tox", "*.egg-info"]
-minversion = "4.6"
 testpaths = ["tests"]
 
 [tool.coverage.run]
 disable_warnings = ["no-data-collected"]
 omit = ["*/__init__*", "*/_version.py", "tests/*", "*/conftest.py", "*setup*"]
 
-[tool.black]
+[tool.ruff]
 line-length = 110
+
+[tool.ruff.lint]
+extend-select = ["G010", "I", "PGH003", "S307", "T100", "UP"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S307"]
+
+[tool.ruff.format]
+docstring-code-format = true
 
 # setuptools-scm generates the version module during packaging.
 [[tool.mypy.overrides]]

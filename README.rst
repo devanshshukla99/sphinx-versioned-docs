@@ -69,7 +69,7 @@ How to use
     :target: https://pypi.org/project/sphinx-versioned-docs/
     :alt: Package stability
 
-.. |license| image:: https://img.shields.io/pypi/l/sphinx-versioned-docs 
+.. |license| image:: https://img.shields.io/pypi/l/sphinx-versioned-docs
     :target: https://pypi.org/project/sphinx-versioned-docs/
     :alt: License
 
