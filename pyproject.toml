@@ -1,12 +1,67 @@
 [build-system]
-requires = [
-         "setuptools_scm",
-         "wheel"
-         ]
+requires = ["setuptools>=77.0.3", "setuptools-scm>=8"]
 build-backend = "setuptools.build_meta"
 
+[project]
+name = "sphinx-versioned-docs"
+dynamic = ["version"]
+description = "Sphinx extension to build versioned documentation."
+readme = "README.rst"
+requires-python = ">=3.11"
+license = "MIT"
+authors = [{ name = "devanshshukla99", email = "devanshshukla99@outlook.com" }]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Environment :: Console",
+    "Framework :: Sphinx :: Extension",
+    "Intended Audience :: Developers",
+    "Operating System :: POSIX :: Linux",
+    "Operating System :: Unix",
+    "Operating System :: MacOS",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Documentation :: Sphinx",
+    "Topic :: Software Development :: Documentation",
+]
+dependencies = [
+    "GitPython>=3.1.31",
+    "loguru>=0.7.0",
+    "setuptools>=66.0.0",
+    "sphinx>=4.6.0",
+    "typer>=0.9.0",
+    "rich",
+]
+
+[project.optional-dependencies]
+docs = ["sphinx-automodapi>=0.13", "sphinx_rtd_theme"]
+tests = ["pytest", "beautifulsoup4"]
+all = ["sphinx-versioned-docs[docs,tests]"]
+
+[project.urls]
+Homepage = "https://github.com/devanshshukla99/sphinx-versioned-docs"
+
+[project.scripts]
+sphinx-versioned = "sphinx_versioned.__main__:app"
+
 [tool.setuptools_scm]
-write_to = "sphinx_versioned/_version.py"
+version_file = "sphinx_versioned/_version.py"
+
+[tool.setuptools.packages.find]
+include = ["sphinx_versioned", "sphinx_versioned.*"]
+
+[tool.setuptools.package-data]
+sphinx_versioned = ["_static/*.js", "_static/*.css", "_static/*.woff", "_templates/*.html"]
+
+[tool.pytest.ini_options]
+norecursedirs = [".tox", "*.egg-info"]
+minversion = "4.6"
+testpaths = ["tests"]
+
+[tool.coverage.run]
+disable_warnings = ["no-data-collected"]
+omit = ["*/__init__*", "*/_version.py", "tests/*", "*/conftest.py", "*setup*"]
 
 [tool.black]
 line-length = 110
