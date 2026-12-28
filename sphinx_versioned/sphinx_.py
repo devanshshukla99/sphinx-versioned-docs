@@ -2,7 +2,9 @@
 
 import os
 
-from loguru import logger as log
+import logging
+
+log = logging.getLogger(__name__)
 from sphinx.util.fileutil import copy_asset_file
 from sphinx.jinja2glue import SphinxFileSystemLoader
 

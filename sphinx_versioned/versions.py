@@ -5,7 +5,9 @@ os.environ["GIT_PYTHON_REFRESH"] = "quiet"
 import git
 import pathlib
 from abc import ABC
-from loguru import logger as log
+import logging
+
+log = logging.getLogger(__name__)
 
 
 class PseudoBranch:
@@ -91,7 +93,7 @@ class GitVersions(_BranchTag):
             if self.repo.bare:
                 log.error("The git repository is bare. Add some commits then try again!")
                 exit(-1)
-        log.success("latched into the git repo")
+        log.info("latched into the git repo")
 
         self._parse_branches()
         return

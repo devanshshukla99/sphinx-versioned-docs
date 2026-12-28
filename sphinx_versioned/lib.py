@@ -8,7 +8,9 @@ import weakref
 import tempfile
 import functools
 
-from loguru import logger as log
+import logging
+
+log = logging.getLogger(__name__)
 
 from sphinx import application
 from sphinx.config import Config as SphinxConfig

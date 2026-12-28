@@ -1,25 +1,51 @@
-import re
-import sys
-import typer
+#!/usr/bin/env python3
+import logging
+from contextlib import contextmanager
 
-from loguru import logger as log
+import typer
+from rich.console import Console
+from rich.logging import RichHandler
 
 from sphinx_versioned.build import VersionedDocs
 from sphinx_versioned.sphinx_ import EventHandlers
 from sphinx_versioned.lib import mp_sphinx_compatibility, parse_branch_selection
 
+log = logging.getLogger(__package__)
 app = typer.Typer(add_completion=False)
+
+
+@contextmanager
+def cli_logging(level: str):
+    """Send package logs to `stderr` for the duration of this command."""
+
+    level = level.upper()
+    if level not in logging.getLevelNamesMapping():
+        msg = "Choose debug, info, warning, error, or critical."
+        raise typer.BadParameter(msg, param_hint="--log")
+
+    handler = RichHandler(console=Console(stderr=True), show_time=False, show_path=False, highlighter=None)
+    previous_level, propagate = log.level, log.propagate
+    log.setLevel(level)
+    log.propagate = False
+    log.addHandler(handler)
+    try:
+        yield
+    finally:
+        log.removeHandler(handler)
+        handler.close()
+        log.setLevel(previous_level)
+        log.propagate = propagate
 
 
 @app.command(help="Create sphinx documentation with a version selector menu.")
 def main(
-    chdir: str = typer.Option(
+    chdir: str | None = typer.Option(
         None,
         "--chdir",
         help="Make this the current working directory before running.",
     ),
     output_dir: str = typer.Option("docs/_build", "--output", "-O", help="Output directory."),
-    git_root: str = typer.Option(
+    git_root: str | None = typer.Option(
         None,
         "--git-root",
         help="Path to directory in the local repo. Default is CWD.",
@@ -43,15 +69,16 @@ def main(
         help="Adds compatibility for older sphinx versions by monkey patching certain functions.",
     ),
     prebuild: bool = typer.Option(
-        True, help="Pre-builds the documentations; Use `--no-prebuild` to half the runtime."
+        True,
+        help="Pre-builds the documentations; Use `--no-prebuild` to half the runtime.",
     ),
-    branches: str = typer.Option(
+    branches: str | None = typer.Option(
         None,
         "-b",
         "--branch",
         help="Build documentation for specific branches and tags.",
     ),
-    main_branch: str = typer.Option(
+    main_branch: str | None = typer.Option(
         None,
         "-m",
         "--main-branch",
@@ -59,10 +86,14 @@ def main(
         show_default="main",
     ),
     floating_badge: bool = typer.Option(
-        False, "--floating-badge", "--badge", help="Turns the version selector menu into a floating badge."
+        False,
+        "--floating-badge",
+        "--badge",
+        help="Turns the version selector menu into a floating badge.",
     ),
     quite: bool = typer.Option(
-        True, help="Silent `sphinx`. Use `--no-quite` to get build output from `sphinx`."
+        True,
+        help="Silent `sphinx`. Use `--no-quite` to get build output from `sphinx`.",
     ),
     verbose: bool = typer.Option(
         False,
@@ -71,14 +102,17 @@ def main(
         help="Passed directly to sphinx. Specify more than once for more logging in sphinx.",
     ),
     loglevel: str = typer.Option(
-        "info", "-log", "--log", help="Provide logging level. Example --log debug, default=info"
+        "info",
+        "-log",
+        "--log",
+        help="Provide logging level. Example --log debug, default=info",
     ),
     force_branches: bool = typer.Option(
         False,
         "--force",
         help="Force branch selection. Use this option to build detached head/commits. [Default: False]",
     ),
-) -> None:
+) -> VersionedDocs:
     """
     Typer application for initializing the ``sphinx-versioned`` build.
 
@@ -117,38 +151,33 @@ def main(
     -------
     :class:`sphinx_versioned.build.VersionedDocs`
     """
-    logger_format = "| <level>{level: <8}</level> | - <level>{message}</level>"
+    with cli_logging(loglevel):
+        select_branches, exclude_branches = parse_branch_selection(branches)
 
-    log.remove()
-    log.add(sys.stderr, format=logger_format, level=loglevel.upper())
+        if reset_intersphinx_mapping:
+            log.warning("Forcing --no-prebuild")
+            prebuild = False
 
-    select_branches, exclude_branches = parse_branch_selection(branches)
+        EventHandlers.RESET_INTERSPHINX_MAPPING = reset_intersphinx_mapping
+        EventHandlers.FLYOUT_FLOATING_BADGE = floating_badge
+        if sphinx_compatibility:
+            mp_sphinx_compatibility()
 
-    EventHandlers.RESET_INTERSPHINX_MAPPING = reset_intersphinx_mapping
-    EventHandlers.FLYOUT_FLOATING_BADGE = floating_badge
-
-    if reset_intersphinx_mapping:
-        log.warning("Forcing --no-prebuild")
-        prebuild = False
-
-    if sphinx_compatibility:
-        mp_sphinx_compatibility()
-
-    return VersionedDocs(
-        {
-            "chdir": chdir,
-            "output_dir": output_dir,
-            "git_root": git_root,
-            "local_conf": local_conf,
-            "prebuild_branches": prebuild,
-            "select_branches": select_branches,
-            "exclude_branches": exclude_branches,
-            "main_branch": main_branch,
-            "quite": quite,
-            "verbose": verbose,
-            "force_branches": force_branches,
-        }
-    )
+        return VersionedDocs(
+            {
+                "chdir": chdir,
+                "output_dir": output_dir,
+                "git_root": git_root,
+                "local_conf": local_conf,
+                "prebuild_branches": prebuild,
+                "select_branches": select_branches,
+                "exclude_branches": exclude_branches,
+                "main_branch": main_branch,
+                "quite": quite,
+                "verbose": verbose,
+                "force_branches": force_branches,
+            }
+        )
 
 
 if __name__ == "__main__":

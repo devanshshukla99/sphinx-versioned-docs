@@ -61,7 +61,7 @@ These command line options must be specified when executing the ``sphinx-version
     The branch/tag names can be separated by ``,`` or ``|`` and supports regex.
 
     Example: ``sphinx-versioned --branch="main, v1.0, v2.0"``
-    
+
     ``sphinx-versioned --branch="main, -v*"``
 
 .. option:: -m <branch name>, --main-branch <branch name>
@@ -82,7 +82,7 @@ These command line options must be specified when executing the ``sphinx-version
 
 .. option:: -log <level>, --log <level>
 
-    Provide logging level. Example `--log` debug, Default is ``info``.
+    Set the logging level to ``debug``, ``info`` (default), ``warning``, ``error``, or ``critical``.
     Logging levels can be ``trace``, ``debug``, ``warn``, ``info``, etc.
 
 .. option:: --force

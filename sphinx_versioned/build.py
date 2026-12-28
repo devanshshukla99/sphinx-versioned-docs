@@ -1,4 +1,6 @@
 import os
+from rich import print as rich_print
+from rich.text import Text
 import fnmatch
 import shutil
 import pathlib
@@ -7,7 +9,9 @@ from sphinx import config as sphinx_config
 from sphinx.errors import SphinxError
 from sphinx.cmd.build import build_main
 
-from loguru import logger as log
+import logging
+
+log = logging.getLogger(__name__)
 
 from sphinx_versioned.sphinx_ import EventHandlers
 from sphinx_versioned.lib import TempDir, ConfigInject
@@ -65,7 +69,8 @@ class VersionedDocs:
         # Adds a top-level `index.html` in `output_dir` which redirects to `output_dir`/`main-branch`/index.html
         self._generate_top_level_index()
 
-        print(f"\n\033[92m Successfully built {', '.join([x.name for x in self._built_version])} \033[0m")
+        names = ", ".join(version.name for version in self._built_version)
+        rich_print(Text(f"Successfully built {names}", style="bright_green"))
         return
 
     def _parse_config(self, config: dict) -> bool:
@@ -95,7 +100,7 @@ class VersionedDocs:
             log.error(f"conf.py does not exist at {self.local_conf}")
             raise FileNotFoundError(f"conf.py not found at {self.local_conf.parent}")
 
-        log.success(f"located conf.py")
+        log.info(f"located conf.py")
         return
 
     def _select_branches(self) -> None:
@@ -149,7 +154,7 @@ class VersionedDocs:
             )
             return
 
-        log.success(f"main branch: `{self.main_branch}`; generating top-level `index.html`")
+        log.info(f"main branch: `{self.main_branch}`; generating top-level `index.html`")
         with open(self.output_dir / "index.html", "w") as findex:
             findex.write(f"""
                 <!DOCTYPE html>
@@ -192,7 +197,7 @@ class VersionedDocs:
                 raise SphinxError
 
             if _prebuild:
-                log.success(f"pre-build succeded for {tag} :)")
+                log.info(f"pre-build succeded for {tag} :)")
                 return True
 
             output_with_tag = self.output_dir / tag
@@ -200,7 +205,7 @@ class VersionedDocs:
                 output_with_tag.mkdir(parents=True, exist_ok=True)
 
             shutil.copytree(temp_dir, output_with_tag, False, None, dirs_exist_ok=True)
-            log.success(f"build succeded for {tag} ;)")
+            log.info(f"build succeded for {tag} ;)")
             return True
 
     def prebuild(self) -> None:
@@ -234,7 +239,7 @@ class VersionedDocs:
                 # restore to active branch
                 self.versions.checkout(self._active_branch.name)
 
-        log.success(f"Prebuilding successful for {', '.join([x.name for x in self._versions_to_build])}")
+        log.info(f"Prebuilding successful for {', '.join([x.name for x in self._versions_to_build])}")
         return
 
     def build(self) -> None:
