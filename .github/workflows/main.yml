@@ -6,145 +6,76 @@ on:
   pull_request:
     branches: [ main ]
 
+permissions:
+  contents: read
+
 jobs:
   legacy-build:
     runs-on: ubuntu-24.04
-    strategy:
-      matrix:
-        python-version: ["3.9"]
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-      - name: Check out that no sensitive environment variable is shared
-        run: env
-      - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
-          python-version: ${{ matrix.python-version }}
-      - name: Install dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install tox
-      - name: run tests
-        run: |
-          tox -e legacy_build
+          python-version: "3.11"
+      - uses: astral-sh/setup-uv@v10.4.2
+      - run: uvx --with pip --with setuptools tox -e legacy_build
 
   py-build:
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
         include:
-          - os: ubuntu-24.04
-            python-version: "3.8"
-            toxenv: py38
-          - os: ubuntu-24.04
-            python-version: "3.9"
-            toxenv: py39
-          - os: ubuntu-latest
-            python-version: "3.10"
-            toxenv: py310
+          - python-version: "3.11"
+            toxenv: py311
+          - python-version: "3.12"
+            toxenv: py312
+          - python-version: "3.13"
+            toxenv: py313
+          - python-version: "3.14"
+            toxenv: py314
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-      - name: Check out that no sensitive environment variable is shared
-        run: env
-      - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python-version }}
-      - name: Install dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install tox
-      - name: run tests
-        run: |
-          tox -e ${{ matrix.toxenv }}
+      - uses: astral-sh/setup-uv@v10.4.2
+      - run: uvx --with pip --with setuptools tox -e ${{ matrix.toxenv }}
 
   codestyle:
     runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        python-version: ["3.10"]
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-      - name: Check out that no sensitive environment variable is shared
-        run: env
-      - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
-          python-version: ${{ matrix.python-version }}
-      - name: Install dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install tox
-      - name: codestyle
-        run: |
-          tox -e codestyle
+          python-version: "3.11"
+      - uses: astral-sh/setup-uv@v10.4.2
+      - run: uvx --with pip --with setuptools tox -e codestyle
 
   os-build:
     runs-on: ${{ matrix.os }}
-    needs: py-build
     strategy:
+      fail-fast: false
       matrix:
-        include:
-          - os: ubuntu-latest
-            python-version: "3.10"
-            toxenv: py310
-          - os: macos-latest
-            python-version: "3.10"
-            toxenv: py310
-          - os: windows-latest
-            python-version: "3.10"
-            toxenv: py310
+        os: [macos-latest, windows-latest]
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-      - name: Check out that no sensitive environment variable is shared
-        run: env
-      - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
-          python-version: ${{ matrix.python-version }}
-      - name: Install dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install tox
-      - name: run tests
-        run: |
-          tox -e ${{ matrix.toxenv }}
+          python-version: "3.11"
+      - uses: astral-sh/setup-uv@v10.4.2
+      - run: uvx --with pip --with setuptools tox -e py311
 
   theme-feat-build:
-    runs-on: ${{ matrix.os }}
-    needs: py-build
+    runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
-        include:
-          - os: ubuntu-latest
-            python-version: "3.10"
-            toxenv: sphinx_rtd_theme
-          - os: ubuntu-latest
-            python-version: "3.10"
-            toxenv: astropy_sphinx_theme
-          - os: ubuntu-latest
-            python-version: "3.10"
-            toxenv: alabaster
-          - os: ubuntu-latest
-            python-version: "3.10"
-            toxenv: branch_selection
+        toxenv: [sphinx_rtd_theme, astropy_sphinx_theme, alabaster, branch_selection]
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-      - name: Check out that no sensitive environment variable is shared
-        run: env
-      - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
-          python-version: ${{ matrix.python-version }}
-      - name: Install dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install tox
-      - name: Running tox
-        run: |
-          tox -e ${{ matrix.toxenv }}
+          python-version: "3.11"
+      - uses: astral-sh/setup-uv@v10.4.2
+      - run: uvx --with pip --with setuptools tox -e ${{ matrix.toxenv }}
