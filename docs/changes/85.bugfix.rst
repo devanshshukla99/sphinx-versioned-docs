@@ -1,0 +1,1 @@
+Links in the versions selector now resolve correctly when viewing documentation for a branch/tag whose name contains a slash, such as ``feature/docs``.

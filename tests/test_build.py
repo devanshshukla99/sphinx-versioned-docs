@@ -2,6 +2,7 @@ from pathlib import Path
 
 import git
 import pytest
+from bs4 import BeautifulSoup
 from sphinx import application, config
 
 from sphinx_versioned.build import BuildConfig, VersionedDocs
@@ -64,6 +65,23 @@ def test_version_links(project: Project) -> None:
         "release": "../release/index.html",
         commit: f"../{commit}/index.html",
     }
+
+
+def test_nested_version_navigation(project: Project) -> None:
+    repo, options = project
+    repo.create_head("feature/docs", "release")
+    repo.git.tag("--no-sign", "stable/v1", "release")
+    VersionedDocs({**options, "select_branches": ["feature/docs", "stable/v1", "release"]})
+
+    output = Path(options["output_dir"])
+    for version in ("feature/docs", "stable/v1"):
+        page = output / version / "index.html"
+        html = BeautifulSoup(page.read_text(), "html.parser")
+        links = {a.get_text(): a["href"] for a in html.select(".rst-other-versions a")}
+        for target in ("feature/docs", "stable/v1", "release"):
+            href = links[target]
+            assert isinstance(href, str)
+            assert (page.parent / href).resolve() == output / target / "index.html"
 
 
 def test_debug_build_config(project: Project) -> None:

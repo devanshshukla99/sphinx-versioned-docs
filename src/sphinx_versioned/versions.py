@@ -35,12 +35,13 @@ Version = git.Reference | PseudoBranch
 class BuiltVersions:
     """Group relative navigation links by tag and branch, including detached commits as branches."""
 
-    def __init__(self, versions: list[Version]) -> None:
+    def __init__(self, versions: list[Version], current_version: str = "") -> None:
         self.branches: dict[str, str] = {}
         self.tags: dict[str, str] = {}
+        output_root = "../" * (current_version.count("/") + 1)
         for version in versions:
             links = self.tags if isinstance(version, git.TagReference) else self.branches
-            links[version.name] = f"../{version.name}/index.html"
+            links[version.name] = f"{output_root}{version.name}/index.html"
 
 
 class GitVersions:

@@ -247,12 +247,12 @@ class VersionedDocs:
         :meth:`~sphinx_versioned.build.VersionedDocs._build`.
         """
         self._built_version: list[Version] = []
-        versions = BuiltVersions(self._versions_to_build)
 
         for tag in self._versions_to_build:
             log.info("Building: %s", tag.name)
 
             try:
+                versions = BuiltVersions(self._versions_to_build, current_version=tag.name)
                 self._build(tag.name, versions)
             except SphinxError:
                 log.error("build failed for %s", tag.name)
