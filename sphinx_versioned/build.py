@@ -117,6 +117,10 @@ class VersionedDocs:
 
         self.prebuild()
 
+        if not self._versions_to_build:
+            log.error("No versions to build.")
+            raise SystemExit(1)
+
         # Adds our extension to the sphinx-config
         application.Config = ConfigInject
         # Sphinx >= 9.0 creates the config object inside `sphinx.config`
