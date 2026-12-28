@@ -78,12 +78,11 @@ These command line options must be specified when executing the ``sphinx-version
 
 .. option:: -v, --verbose
 
-    Passed directly to sphinx. Specify more than once for more logging in sphinx. Default is `False`.
+    Pass ``-vv`` to Sphinx for verbose output. Default is `False`.
 
 .. option:: -log <level>, --log <level>
 
     Set the logging level to ``debug``, ``info`` (default), ``warning``, ``error``, or ``critical``.
-    Logging levels can be ``trace``, ``debug``, ``warn``, ``info``, etc.
 
 .. option:: --force
 

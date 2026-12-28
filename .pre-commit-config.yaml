@@ -25,9 +25,9 @@ repos:
     rev: v2.4.1
     hooks:
       - id: mypy
-        files: ^sphinx_versioned/
+        files: ^src/sphinx_versioned/
         pass_filenames: false
-        args: [sphinx_versioned]
+        args: [src/sphinx_versioned]
         additional_dependencies:
           - types-docutils
           - GitPython

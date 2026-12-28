@@ -47,12 +47,13 @@ Issues = "https://github.com/devanshshukla99/sphinx-versioned-docs/issues"
 Changelog = "https://github.com/devanshshukla99/sphinx-versioned-docs/blob/main/CHANGELOG.rst"
 
 [project.scripts]
-sphinx-versioned = "sphinx_versioned.__main__:app"
+sphinx-versioned = "sphinx_versioned.cli:app"
 
 [tool.setuptools_scm]
-version_file = "sphinx_versioned/_version.py"
+version_file = "src/sphinx_versioned/_version.py"
 
 [tool.setuptools.packages.find]
+where = ["src"]
 include = ["sphinx_versioned", "sphinx_versioned.*"]
 
 [tool.setuptools.package-data]
@@ -77,6 +78,7 @@ ignore_missing_imports = true
 
 [tool.towncrier]
     package = "sphinx_versioned"
+    package_dir = "src"
     filename = "CHANGELOG.rst"
     directory = "docs/changes/"
     issue_format = "`#{issue} <https://github.com/devanshshukla99/sphinx-versioned-docs/pull/{issue}>`__"
