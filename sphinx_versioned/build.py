@@ -1,21 +1,41 @@
+import fnmatch
+import logging
 import os
+import pathlib
+import shutil
+from sphinx_versioned.lib import TempDir
+from typing import NotRequired, TypedDict
+
 from rich import print as rich_print
 from rich.text import Text
-import fnmatch
-import shutil
-import pathlib
-from sphinx import application
-from sphinx import config as sphinx_config
-from sphinx.errors import SphinxError
 from sphinx.cmd.build import build_main
+from sphinx.errors import SphinxError
 
-import logging
+from sphinx import application, config as sphinx_config
+from sphinx_versioned.lib import ConfigInject
+from sphinx_versioned.sphinx_ import EventHandlers
+from sphinx_versioned.versions import BuiltVersions, GitVersions, PseudoBranch
 
 log = logging.getLogger(__name__)
 
-from sphinx_versioned.sphinx_ import EventHandlers
-from sphinx_versioned.lib import TempDir, ConfigInject
-from sphinx_versioned.versions import GitVersions, BuiltVersions, PseudoBranch
+
+class BuildConfig(TypedDict):
+    """Options accepted by VersionedDocs from the CLI or Python callers."""
+
+    git_root: str | pathlib.Path | None
+    output_dir: str | pathlib.Path
+    local_conf: str | pathlib.Path
+    force_branches: bool
+    quite: bool
+    verbose: bool
+    chdir: NotRequired[str | pathlib.Path | None]
+    main_branch: NotRequired[str | None]
+    select_branches: NotRequired[list[str] | None]
+    exclude_branches: NotRequired[list[str] | None]
+    prebuild_branches: NotRequired[bool]
+    reset_intersphinx_mapping: NotRequired[bool]
+    sphinx_compatibility: NotRequired[bool]
+    floating_badge: NotRequired[bool]
 
 
 class VersionedDocs:
@@ -32,27 +52,23 @@ class VersionedDocs:
     config : :class:`dict`
     """
 
-    def __init__(self, config: dict, debug: bool = False) -> None:
+    def __init__(self, config: BuildConfig, debug: bool = False) -> None:
         self.config = config
-        self._parse_config(config)
+        self.chdir = config.get("chdir") or os.getcwd()
+        self.output_dir = pathlib.Path(config["output_dir"])
+        self.local_conf = pathlib.Path(config["local_conf"])
         self._handle_paths()
 
-        self._versions_to_pre_build = []
+        self.select_branches = config.get("select_branches")
+        self.exclude_branches = config.get("exclude_branches")
         self._versions_to_build = []
-        self._failed_build = []
-
-        # Get all versions and make a lookup table
         self._all_branches = self.versions.all_versions
         self._lookup_branch = {x.name: x for x in self._all_branches}
-
         self._select_exclude_branches()
 
-        # if `--force` is supplied with no `--main-branch`, make the `_active_branch` as the `main_branch`
-        if not self.main_branch:
-            if self.force_branches:
-                self.main_branch = self.versions.active_branch.name
-            else:
-                self.main_branch = "main"
+        self.main_branch = config.get("main_branch") or (
+            self.versions.active_branch.name if self.force_branches else "main"
+        )
 
         if debug:
             return
@@ -73,35 +89,35 @@ class VersionedDocs:
         rich_print(Text(f"Successfully built {names}", style="bright_green"))
         return
 
-    def _parse_config(self, config: dict) -> bool:
-        for varname, value in config.items():
-            setattr(self, varname, value)
+    @property
+    def prebuild_branches(self) -> bool:
+        return self.config.get("prebuild_branches", True)
 
-        self._additional_args = ()
-        self._additional_args += ("-Q",) if self.quite else ()
-        self._additional_args += ("-vv",) if self.verbose else ()
-        return True
+    @property
+    def force_branches(self) -> bool:
+        return self.config["force_branches"]
+
+    @property
+    def _additional_args(self) -> tuple[str, ...]:
+        args = ("-Q",) if self.config["quite"] else ()
+        return (*args, "-vv") if self.config["verbose"] else args
 
     def _handle_paths(self) -> None:
         """Method to handle cwd and path for local config, as well as, configure
         :class:`~sphinx_versioned.versions.GitVersions` and the output directory.
         """
-        self.chdir = self.chdir if self.chdir else os.getcwd()
-        log.debug(f"Working directory {self.chdir}")
+        log.debug("Working directory %s", self.chdir)
 
-        self.versions = GitVersions(self.git_root, self.output_dir, self.force_branches)
-        self.output_dir = pathlib.Path(self.output_dir)
-        self.local_conf = pathlib.Path(self.local_conf)
+        self.versions = GitVersions(self.config["git_root"], self.output_dir, self.force_branches)
 
         if self.local_conf.name != "conf.py":
             self.local_conf = self.local_conf / "conf.py"
 
         if not self.local_conf.exists():
-            log.error(f"conf.py does not exist at {self.local_conf}")
+            log.error("conf.py does not exist at %s", self.local_conf)
             raise FileNotFoundError(f"conf.py not found at {self.local_conf.parent}")
 
-        log.info(f"located conf.py")
-        return
+        log.info("located conf.py")
 
     def _select_branches(self) -> None:
         if not self.select_branches:
