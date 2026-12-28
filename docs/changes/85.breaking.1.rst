@@ -1,0 +1,2 @@
+Sphinx 9.0.4 or later and Typer 0.25.1 or later are now required.
+If you import the Typer app directly, use ``from sphinx_versioned.cli import app``.
