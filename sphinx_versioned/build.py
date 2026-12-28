@@ -141,7 +141,8 @@ class VersionedDocs:
         """
         log.debug("Working directory %s", self.chdir)
 
-        self.versions = GitVersions(self.config["git_root"], self.output_dir, self.force_branches)
+        self.versions = GitVersions(self.config["git_root"], self.force_branches)
+        self.output_dir.mkdir(parents=True, exist_ok=True)
 
         if self.local_conf.name != "conf.py":
             self.local_conf = self.local_conf / "conf.py"
@@ -233,7 +234,7 @@ class VersionedDocs:
         :meth:`~sphinx_versioned.build.VersionedDocs._build`.
         """
         self._built_version: list[Version] = []
-        versions = BuiltVersions(self._versions_to_build, self.versions.build_directory)
+        versions = BuiltVersions(self._versions_to_build)
         for tag in self._versions_to_build:
             log.info("Building: %s", tag.name)
             try:

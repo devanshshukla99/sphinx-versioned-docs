@@ -37,13 +37,16 @@ def project(tmp_path):
 
 def test_version_links(project):
     repo, options = project
+
     repo.create_head("feature/docs")
     repo.git.tag("--no-sign", "v1")
     repo.git.checkout("--detach", "main")
-    versions = GitVersions(repo.working_tree_dir, options["output_dir"], True)
-    built = BuiltVersions(versions.all_versions, versions.build_directory)
+
+    versions = GitVersions(options["git_root"], force_branches=True)
+    built = BuiltVersions(versions.all_versions)
     commit = repo.head.commit.hexsha
 
+    assert not Path(options["output_dir"]).exists()
     assert built.tags == {"v1": "../v1/index.html"}
     assert built.branches == {
         "feature/docs": "../feature/docs/index.html",
