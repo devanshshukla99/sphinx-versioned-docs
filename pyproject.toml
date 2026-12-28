@@ -34,6 +34,9 @@ dependencies = [
     "rich",
 ]
 
+[dependency-groups]
+dev = ["pre-commit", "towncrier"]
+
 [project.optional-dependencies]
 docs = ["sphinx-automodapi>=0.13", "sphinx_rtd_theme"]
 tests = ["pytest", "beautifulsoup4"]
@@ -65,6 +68,11 @@ omit = ["*/__init__*", "*/_version.py", "tests/*", "*/conftest.py", "*setup*"]
 
 [tool.black]
 line-length = 110
+
+# setuptools-scm generates the version module during packaging.
+[[tool.mypy.overrides]]
+module = "sphinx_versioned._version"
+ignore_missing_imports = true
 
 [tool.towncrier]
     package = "sphinx_versioned"
