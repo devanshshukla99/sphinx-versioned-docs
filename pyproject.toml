@@ -27,9 +27,8 @@ classifiers = [
 ]
 dependencies = [
     "GitPython>=3.1.31",
-    "setuptools>=66.0.0",
-    "sphinx>=4.6.0",
-    "typer>=0.9.0",
+    "sphinx>=9.0.4",
+    "typer>=0.25.1",
     "rich",
 ]
 
@@ -43,6 +42,9 @@ all = ["sphinx-versioned-docs[docs,tests]"]
 
 [project.urls]
 Homepage = "https://github.com/devanshshukla99/sphinx-versioned-docs"
+Documentation = "https://sphinx-versioned-docs.readthedocs.io/"
+Issues = "https://github.com/devanshshukla99/sphinx-versioned-docs/issues"
+Changelog = "https://github.com/devanshshukla99/sphinx-versioned-docs/blob/main/CHANGELOG.rst"
 
 [project.scripts]
 sphinx-versioned = "sphinx_versioned.__main__:app"

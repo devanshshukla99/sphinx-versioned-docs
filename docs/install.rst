@@ -14,10 +14,8 @@ Requirements
     .. code-block:: markdown
 
         GitPython>=3.1.31
-        loguru>=0.7.0
-        setuptools>=66.0.0
-        sphinx>=4.6.0
-        typer>=0.9.0
+        sphinx>=9.0.4
+        typer>=0.25.1
         rich
 
     Now, it can be installed via the following methods:
@@ -51,7 +49,7 @@ Requirements
 3. Installing from source
 --------------------------
 
-    This method typically installs that lastest developer version of the package, however, it be used to install stable branches too.
+    This method typically installs the latest developer version of the package, however, it can be used to install stable branches too.
 
     To install the latest developer version:
 
