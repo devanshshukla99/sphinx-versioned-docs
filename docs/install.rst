@@ -4,7 +4,7 @@
 Installation
 ============
 
-    The ``sphinx-versioned-docs`` project has the following requirements.
+    ``sphinx-versioned-docs`` supports Python 3.11 through 3.14.
 
 .. _requirements-to-use:
 
@@ -18,6 +18,7 @@ Requirements
         setuptools>=66.0.0
         sphinx>=4.6.0
         typer>=0.9.0
+        rich
 
     Now, it can be installed via the following methods:
 

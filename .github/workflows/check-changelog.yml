@@ -4,13 +4,16 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
   check-changelog-entry:
     if: "!contains(github.event.pull_request.labels.*.name, 'no-changelog-entry-needed')"
     runs-on: ubuntu-latest
     steps:
       - name: Checkout PR branch
-        uses: actions/checkout@v3
+        uses: actions/checkout@v7
       - name: Find changelog entry
         env:
           PR_NUMBER: ${{ github.event.number }}

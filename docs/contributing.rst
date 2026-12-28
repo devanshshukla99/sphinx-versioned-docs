@@ -25,7 +25,8 @@ This builds your python project and creates the `dist` directory (among other th
 
 .. code:: console
 
-   $ python3 setup.py sdist bdist_wheel
+   $ python -m pip install build
+   $ python -m build
 
 Upload your package to nexus
 ----------------------------

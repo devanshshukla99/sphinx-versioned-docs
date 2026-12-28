@@ -5,7 +5,6 @@ from bs4 import BeautifulSoup as bs
 from sphinx_versioned.build import VersionedDocs
 from sphinx_versioned.lib import parse_branch_selection
 
-
 VERSIONS_SUPPOSED = {
     "v1.0": [
         "index.html",
