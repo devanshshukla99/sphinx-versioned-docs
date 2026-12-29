@@ -80,6 +80,43 @@ def test_version_links(project: Project, tmp_path: Path) -> None:
     }
 
 
+def test_restores_detached_commit_with_matching_branch(project: Project) -> None:
+    repo, options = project
+    original = repo.heads.release.commit
+    repo.git.checkout("--detach", "release")
+
+    repo.create_head(original.hexsha, "main")
+    versions = GitVersions(options["git_root"], force_branches=False)
+
+    with versions.checked_out("main"):
+        assert repo.active_branch.name == "main"
+
+    assert repo.head.is_detached
+    assert repo.head.commit == original
+
+
+@pytest.mark.parametrize("detached", [False, True])
+def test_restores_head_after_post_checkout_failure(project: Project, tmp_path: Path, detached: bool) -> None:
+    repo, options = project
+    if detached:
+        repo.git.checkout("--detach", "main")
+    original = repo.head.commit
+
+    repo.git.config("core.hooksPath", ".git/hooks")
+    hook = tmp_path / ".git" / "hooks" / "post-checkout"
+    hook.parent.mkdir(exist_ok=True)
+    hook.write_bytes(b'#!/bin/sh\n[ "$(git branch --show-current)" != release ]\n')
+    hook.chmod(0o755)
+
+    assert_build_fails(options)
+
+    assert repo.head.is_detached is detached
+    if not detached:
+        assert repo.active_branch.name == "main"
+    assert repo.head.commit == original
+    assert not any((tmp_path / "output").iterdir())
+
+
 def test_branch_tag_collision(project: Project, caplog: pytest.LogCaptureFixture) -> None:
     repo, options = project
     repo.git.tag("--no-sign", "release", "main")
