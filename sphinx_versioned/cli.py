@@ -5,7 +5,7 @@ from typing import Annotated
 
 from rich.console import Console
 from rich.logging import RichHandler
-from typer import Option, Typer
+from typer import BadParameter, Option, Typer
 
 from sphinx_versioned.build import BuildConfig, VersionedDocs
 from sphinx_versioned.lib import parse_branch_selection
@@ -100,6 +100,15 @@ def main(
     log.propagate = False
     log.handlers.clear()
     log.addHandler(handler)
+
+    base = chdir or Path.cwd()
+    for option, path in (("--output", output_dir), ("--git-root", git_root)):
+        if path is None:
+            continue
+
+        directory = base / path
+        if directory.exists() and not directory.is_dir():
+            raise BadParameter(f"{directory} is not a directory.", param_hint=option)
 
     select_branches, exclude_branches = parse_branch_selection(branches)
 

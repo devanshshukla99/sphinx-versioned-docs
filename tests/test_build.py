@@ -4,8 +4,10 @@ import git
 import pytest
 from bs4 import BeautifulSoup
 from sphinx import application, config
+from typer.testing import CliRunner
 
 from sphinx_versioned.build import BuildConfig, VersionedDocs
+from sphinx_versioned.cli import app
 from sphinx_versioned.lib import ConfigInject
 from sphinx_versioned.versions import BuiltVersions, GitVersions
 
@@ -87,6 +89,60 @@ def test_debug_build_config(project: Project, tmp_path: Path) -> None:
     assert docs.output_dir == tmp_path / "output"
     assert docs._additional_args == ("-Q", "-vv")
     assert not any(docs.output_dir.iterdir())
+
+
+@pytest.mark.parametrize("git_root", [None, "."])
+def test_chdir_build(
+    project: Project, tmp_path: Path, git_root: str | None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, options = project
+    monkeypatch.chdir(tmp_path.parent)
+    options.update(
+        {"chdir": tmp_path.name, "git_root": git_root, "local_conf": "docs", "output_dir": "output"}
+    )
+
+    docs = VersionedDocs(options)
+
+    assert Path.cwd() == tmp_path.parent
+    assert docs.local_conf == tmp_path / "docs" / "conf.py"
+    assert (docs.output_dir / "release" / "index.html").is_file()
+    assert docs.output_dir == tmp_path / "output"
+
+
+def test_chdir_removed_during_prebuild(project: Project, tmp_path: Path) -> None:
+    repo, options = project
+    repo.git.checkout("-b", "no-docs")
+    repo.index.remove(["docs/conf.py", "docs/index.rst"], working_tree=True)
+    repo.index.commit("No docs directory")
+    repo.git.checkout("release")
+    options.update(chdir=tmp_path / "docs", git_root="..", local_conf=".")
+    options.update(select_branches=["no-docs", "release"], prebuild_branches=True)
+
+    docs = VersionedDocs(options)
+
+    assert repo.active_branch.name == "release"
+    assert [version.name for version in docs._built_version] == ["release"]
+    assert (tmp_path / "output" / "release" / "index.html").is_file()
+
+
+@pytest.mark.usefixtures("project")
+def test_cli_chdir_paths(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path / "docs")
+    name = tmp_path.name
+    Path(name).touch()
+
+    runner = CliRunner()
+    args = ["--chdir", str(tmp_path.parent), "--branch", "release", "--main-branch", "release"]
+    paths = ["--output", f"{name}/out", "--git-root", name, "--local-conf", f"{name}/docs"]
+    result = runner.invoke(app, [*args, *paths])
+
+    assert result.exit_code == 0, result.output
+    assert (tmp_path / "out" / "release" / "index.html").is_file()
+
+    for option in ("--output", "--git-root"):
+        result = runner.invoke(app, [*args, option, f"{name}/docs/conf.py"])
+        assert result.exit_code == 2
+        assert option in result.output
 
 
 def test_build_reads_current_options(project: Project, monkeypatch: pytest.MonkeyPatch) -> None:

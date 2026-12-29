@@ -1,7 +1,7 @@
 import fnmatch
 import logging
-import os
 import shutil
+from contextlib import chdir
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import NotRequired, TypedDict
@@ -83,9 +83,6 @@ class VersionedDocs:
 
     def __init__(self, config: BuildConfig, debug: bool = False) -> None:
         self.config = config
-        self.chdir = config.get("chdir") or os.getcwd()
-        self.output_dir = Path(config["output_dir"])
-        self.local_conf = Path(config["local_conf"])
         self._handle_paths()
 
         self._versions_to_pre_build = select_versions(
@@ -125,22 +122,23 @@ class VersionedDocs:
         return (*args, "-vv") if self.config["verbose"] else args
 
     def _handle_paths(self) -> None:
-        """Method to handle cwd and path for local config, as well as, configure
+        """Method to handle cwd and path for local config, as well as configure
         :class:`~sphinx_versioned.versions.GitVersions` and the output directory.
         """
-        log.debug("Working directory %s", self.chdir)
+        directory = self.config.get("chdir")
+        self.chdir = Path(directory).absolute() if directory else Path.cwd()
+        base = self.chdir if directory else Path()
+        with chdir(self.chdir):
+            self.versions = GitVersions(self.config["git_root"], self.force_branches)
 
-        self.versions = GitVersions(self.config["git_root"], self.force_branches)
+        self.output_dir = base / self.config["output_dir"]
         self.output_dir.mkdir(parents=True, exist_ok=True)
 
+        self.local_conf = base / self.config["local_conf"]
         if self.local_conf.name != "conf.py":
-            self.local_conf = self.local_conf / "conf.py"
-
+            self.local_conf /= "conf.py"
         if not self.local_conf.exists():
-            log.error("conf.py does not exist at %s", self.local_conf)
             raise FileNotFoundError(f"conf.py not found at {self.local_conf.parent}")
-
-        log.info("located conf.py")
 
     def _generate_top_level_index(self) -> None:
         """Generate a top-level ``index.html`` which redirects to the main-branch version specified
@@ -177,8 +175,16 @@ class VersionedDocs:
         handlers : :class:`~sphinx_versioned.sphinx_.EventHandlers` or None
             Sphinx event handlers for the version selector. Omit for a pre-build.
         """
-        with self.versions.checked_out(name):
-            with sphinx_environment(handlers, self.config.get("sphinx_compatibility", False)):
+        # A checkout can remove --chdir, so switch revisions from the repository root.
+        with chdir(self.versions.repo.working_dir), self.versions.checked_out(name):
+            if not self.chdir.is_dir():
+                log.error("Working directory missing in %s: %s", name, self.chdir)
+                raise SphinxError
+
+            with (
+                chdir(self.chdir),
+                sphinx_environment(handlers, self.config.get("sphinx_compatibility", False)),
+            ):
                 if build_main((str(self.local_conf.parent), target, *self._additional_args)) != 0:
                     raise SphinxError
 
