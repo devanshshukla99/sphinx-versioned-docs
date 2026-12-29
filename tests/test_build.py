@@ -275,6 +275,19 @@ def test_force_pins_previous_checkout(project: Project, prebuild: bool) -> None:
     assert repo.active_branch.name == "main"
 
 
+def test_force_rejects_same_destination(project: Project, tmp_path: Path) -> None:
+    repo, options = project
+    repo.git.checkout("release")
+    repo.index.commit("one/a")
+    repo.index.commit("one")
+
+    assert repo.git.rev_parse(":/one") != repo.git.rev_parse(":/one/.")
+
+    assert_build_fails({**options, "force_branches": True, "select_branches": [":/one", ":/one/."]})
+
+    assert not any((tmp_path / "output").iterdir())
+
+
 def test_branch_tag_collision(project: Project, caplog: pytest.LogCaptureFixture) -> None:
     repo, options = project
     repo.git.tag("--no-sign", "release", "main")
@@ -287,6 +300,87 @@ def test_branch_tag_collision(project: Project, caplog: pytest.LogCaptureFixture
 
     docs = VersionedDocs({**options, "select_branches": None, "exclude_branches": ["release"]}, debug=True)
     assert [version.name for version in docs._versions_to_pre_build] == ["main"]
+
+
+@pytest.mark.parametrize("name", ["index.html", "index.html/release"])
+def test_redirect_collision(
+    project: Project, tmp_path: Path, name: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    repo, options = project
+    repo.create_head(name, "release")
+    options["select_branches"] = ["release", name]
+
+    assert_build_fails(options)
+
+    assert "redirect conflicts" in caplog.text
+    assert not any((tmp_path / "output").iterdir())
+
+    VersionedDocs({**options, "select_branches": [name]})
+    assert (tmp_path / "output" / name / "index.html").is_file()
+
+
+@pytest.mark.parametrize("names", [["release", "release/index.html"], ["release/index.html", "release"]])
+def test_nested_branch_tag_collision(
+    project: Project,
+    tmp_path: Path,
+    names: list[str],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    repo, options = project
+    repo.git.tag("--no-sign", "release/index.html", "release")
+
+    assert_build_fails({**options, "select_branches": names})
+
+    assert "release contains another selected version" in caplog.text
+    assert not any((tmp_path / "output").iterdir())
+
+
+@pytest.mark.parametrize(
+    "first, second, existing",
+    [
+        ("release", "index.html/release", "index.html"),
+        ("index.html/release", "release", "index.html/release/index.html"),
+        ("release", "release/docs", "release/index.html"),
+        ("release/docs", "release", "release/docs/index.html"),
+    ],
+)
+def test_existing_output_collision(
+    project: Project,
+    tmp_path: Path,
+    first: str,
+    second: str,
+    existing: str,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    repo, options = project
+    repo.git.tag("--no-sign", "index.html/release", "release")
+    repo.git.tag("--no-sign", "release/docs", "release")
+    output = tmp_path / "output"
+    VersionedDocs({**options, "select_branches": [first]})
+    content = (output / existing).read_bytes()
+
+    assert_build_fails({**options, "select_branches": [second]})
+
+    assert str(output / existing.split("/")[0]) in caplog.text
+    assert (output / existing).read_bytes() == content
+    assert not (output / second / "index.html").is_file()
+
+
+def test_rebuild_preserves_existing_nested_version(project: Project, tmp_path: Path) -> None:
+    _, options = project
+    VersionedDocs(options)
+    root = tmp_path / "output" / "release"
+    # Older builds could publish both release and release/guide.
+    nested = root / "guide"
+    nested.mkdir()
+    (nested / ".buildinfo").touch()
+    (nested / "index.html").write_text("Nested version")
+    (root / "index.html").write_text("Published release")
+
+    assert_build_fails(options)
+
+    assert (nested / "index.html").read_text() == "Nested version"
+    assert (root / "index.html").read_text() == "Published release"
 
 
 def test_debug_build_config(project: Project, tmp_path: Path) -> None:

@@ -148,12 +148,48 @@ class VersionedDocs:
 
         self.output_dir = base / self.config["output_dir"]
         self.output_dir.mkdir(parents=True, exist_ok=True)
+        self._output_root = self.output_dir.resolve()
 
         self.local_conf = base / self.config["local_conf"]
         if self.local_conf.name != "conf.py":
             self.local_conf /= "conf.py"
         if not self.local_conf.exists():
             raise FileNotFoundError(f"conf.py not found at {self.local_conf.parent}")
+
+    def _validate_version_path(self, version: Path) -> Path:
+        """Reject symlinks and nested builds inside an existing build before merging into it."""
+        target = self._output_root / version
+        for entry in target.rglob("*"):
+            if entry.name == ".buildinfo" and entry.parent != target:
+                _fail(f"Version directory {target} contains existing version {entry.parent}.")
+        return target
+
+    def _validate_output_paths(self) -> None:
+        """Check all destinations before copying the first version."""
+        versions: set[Path] = set()
+        for version in self._versions_to_build:
+            path = Path(version.name)
+            if path in versions:
+                _fail(f"Multiple versions share the same output directory: {path}")
+            self._validate_version_path(path)
+            versions.add(path)
+
+        parents = {parent for version in versions for parent in version.parents} - {Path(".")}
+        if overlap := versions & parents:
+            _fail(f"Version directory {min(overlap)} contains another selected version.")
+
+        directories = versions | parents
+        for directory in directories:
+            path = self._output_root / directory
+            if path.exists() and not path.is_dir():
+                _fail(f"Cannot create a version directory because {path} is a file.")
+            if directory in parents and (path / ".buildinfo").is_file():
+                _fail(f"Existing version directory {path} would contain another version.")
+
+        if Path(self.main_branch) in versions:
+            redirect = self._output_root / "index.html"
+            if Path("index.html") in directories or redirect.is_dir():
+                _fail(f"The top-level redirect conflicts with a version directory at {redirect}.")
 
     def _generate_top_level_index(self) -> None:
         """Generate a top-level ``index.html`` which redirects to the main-branch version specified
@@ -167,7 +203,7 @@ class VersionedDocs:
             return
 
         log.info("main branch: `%s`; generating top-level `index.html`", self.main_branch)
-        with open(self.output_dir / "index.html", "w") as findex:
+        with open(self._output_root / "index.html", "w") as findex:
             findex.write(f"""
                 <!DOCTYPE html>
                 <html>
@@ -242,6 +278,7 @@ class VersionedDocs:
         """
         if not self._versions_to_build:
             _fail("No versions to build.")
+        self._validate_output_paths()
         self._built_version: list[Version] = []
 
         with TemporaryDirectory(suffix="sphinx_versioned") as staging:
@@ -261,6 +298,6 @@ class VersionedDocs:
                     raise SystemExit(-1)
 
             for version, target in outputs:
-                destination = self.output_dir / version.name
+                destination = self._validate_version_path(Path(version.name))
                 shutil.copytree(target, destination, dirs_exist_ok=True)
                 self._built_version.append(version)
