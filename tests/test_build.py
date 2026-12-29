@@ -1,4 +1,5 @@
 from pathlib import Path
+from unittest.mock import patch
 
 import git
 import pytest
@@ -78,6 +79,75 @@ def test_version_links(project: Project, tmp_path: Path) -> None:
         "release": "../release/index.html",
         commit: f"../{commit}/index.html",
     }
+
+
+def test_force_rejects_tracked_path(project: Project, tmp_path: Path) -> None:
+    repo, options = project
+    repo.git.checkout("release")
+    page = tmp_path / "docs" / "index.rst"
+    page.write_text("Uncommitted draft\n=================\n")
+
+    assert_build_fails({**options, "force_branches": True, "select_branches": ["docs"]})
+
+    assert page.read_text().startswith("Uncommitted draft")
+    assert repo.active_branch.name == "release"
+    assert not any((tmp_path / "output").iterdir())
+
+
+def test_checkout_rejects_option_like_tag(project: Project, tmp_path: Path) -> None:
+    repo, options = project
+    repo.git.update_ref("refs/tags/-f", "release")
+    page = tmp_path / "docs" / "index.rst"
+    page.write_text("Draft\n=====\n")
+    versions = GitVersions(options["git_root"], force_branches=False)
+
+    with pytest.raises(SystemExit) as exc:
+        versions.checkout("-f")
+
+    assert exc.value.code == 1
+    assert repo.active_branch.name == "main"
+    assert page.read_text() == "Draft\n=====\n"
+
+
+def test_rejects_option_like_starting_branch_before_checkout(project: Project, tmp_path: Path) -> None:
+    repo, options = project
+    repo.git.update_ref("refs/heads/-f", "HEAD")
+    repo.git.symbolic_ref("HEAD", "refs/heads/-f")
+    page = tmp_path / "docs" / "index.rst"
+    page.write_text("Draft\n=====\n")
+    versions = GitVersions(options["git_root"], force_branches=False)
+
+    with (
+        patch.object(versions, "checkout") as checkout,
+        pytest.raises(SystemExit) as exc,
+        versions.checked_out("release"),
+    ):
+        pytest.fail("Build started on an unsafe branch")
+
+    assert exc.value.code == 1
+    checkout.assert_not_called()
+    assert repo.active_branch.name == "-f"
+    assert page.read_text() == "Draft\n=====\n"
+
+
+def test_rejects_ambiguous_branch_before_checkout(project: Project) -> None:
+    repo, options = project
+    repo.git.checkout("-b", "@", "release")
+    versions = GitVersions(options["git_root"], force_branches=False)
+
+    with (
+        patch.object(versions, "checkout") as checkout,
+        pytest.raises(SystemExit),
+        versions.checked_out("main"),
+    ):
+        pytest.fail("Build started on an ambiguous branch")
+    checkout.assert_not_called()
+    assert repo.active_branch.name == "@"
+
+    repo.git.checkout("main")
+    with pytest.raises(SystemExit), versions.checked_out("@"):
+        pytest.fail("Git interpreted @ as HEAD")
+    assert repo.active_branch.name == "main"
 
 
 def test_restores_detached_commit_with_matching_branch(project: Project) -> None:

@@ -83,11 +83,16 @@ class GitVersions:
         detach : :class:`bool`
             Restore a detached HEAD using the commit hash in ``name``.
         """
+        # Git interprets a bare `@` as `HEAD` even when `refs/heads/@` exists
+        if name.startswith("-") or name == "@":
+            log.error("Invalid revision: %s", name)
+            raise SystemExit(1)
 
         log.debug("Checking out: `%s`", name)
         try:
             revision = ("--detach", f"{name}^{{commit}}") if detach else (name,)
-            self.repo.git.checkout(*revision)
+            # A trailing -- prevents Git from treating a missing revision as a tracked path.
+            self.repo.git.checkout(*revision, "--")
         except git.GitCommandError as error:
             log.error("Cannot check out %s: %s", name, error.stderr)
             raise SystemExit(1)
@@ -96,6 +101,10 @@ class GitVersions:
     def checked_out(self, name: str) -> Generator[None]:
         """Restore the original branch or detached commit even if the build fails."""
         original = self.active_branch
+
+        if original.name.startswith("-") or original.name == "@":
+            log.error("Cannot safely restore the current branch: %s", original.name)
+            raise SystemExit(1)
 
         detached = isinstance(original, PseudoBranch)
         try:
