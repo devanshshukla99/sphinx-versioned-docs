@@ -88,36 +88,31 @@ def mp_sphinx_compatibility() -> bool:
     return True
 
 
-def parse_branch_selection(branches: str) -> tuple[list[str] | None, list[str] | None]:
+def parse_branch_selection(branches: str | None) -> tuple[list[str], list[str]] | tuple[None, None]:
     """
     Parse the CLI-argument string to either select the branch/tag or exclude it.
 
-    Returns (:class:`None`, :class:`None`), if the input is None.
+    Returns (:class:`None`, :class:`None`) if the input is None or empty.
 
     Parameters
     ----------
-    branches : :class:`str`
+    branches : :class:`str` or :class:`None`
         Input CLI-argument.
 
     Returns
     -------
-    select_branches, exclude_branches : :class:`list`, :class:`list`
+    select_branches, exclude_branches : :class:`list`, :class:`list` or (:class:`None`, :class:`None`)
     """
     if not branches:
-        return (None, None)
+        return None, None
 
-    select_branches: list[str] = []
-    exclude_branches: list[str] = []
-    for x in re.split(r"\s|,|\|", branches):
-        if not x:
-            continue
-        elif x[0] == "-":
-            exclude_branches.append(x[1:])
-        elif x[0] == "+":
-            select_branches.append(x[1:])
+    selected: list[str] = []
+    excluded: list[str] = []
+
+    for pattern in re.findall(r"[^\s,|]+", branches):
+        if pattern.startswith("-"):
+            excluded.append(pattern[1:])
         else:
-            select_branches.append(x)
+            selected.append(pattern.removeprefix("+"))
 
-    log.info(f"select branch: {select_branches}")
-    log.info(f"exclude branch: {exclude_branches}")
-    return (select_branches, exclude_branches)
+    return selected, excluded

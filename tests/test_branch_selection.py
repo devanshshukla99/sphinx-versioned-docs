@@ -1,11 +1,11 @@
-import os
 from pathlib import Path
 
 import pytest
 from bs4 import BeautifulSoup as bs
 
-from sphinx_versioned.build import VersionedDocs
+from sphinx_versioned.build import select_versions
 from sphinx_versioned.lib import parse_branch_selection
+from sphinx_versioned.versions import PseudoBranch, Version
 
 VERSIONS_SUPPOSED = {
     "v1.0": [
@@ -13,64 +13,59 @@ VERSIONS_SUPPOSED = {
     ],
     "main": ["index.html", "example.html", "code_ref/api_ref/example2.html"],
 }
-BASEPATH = Path(os.getcwd()) / "docs"
+BASEPATH = Path.cwd() / "docs"
 OUTPATH = BASEPATH / "_build"
 
 
 @pytest.mark.parametrize(
     "branches, select, exclude",
     [
+        (None, None, None),
+        ("", None, None),
+        ("main, |\t+v1.0||-v2.0", ["main", "v1.0"], ["v2.0"]),
         ("main,v1.0", ["main", "v1.0"], []),
         ("-v2.0", [], ["v2.0"]),
         ("main,-v1.0, v2.0", ["main", "v2.0"], ["v1.0"]),
         ("-main,+v1.0, -v2.0", ["v1.0"], ["main", "v2.0"]),
     ],
 )
-def test_parse_branch_selection(branches: str, select: list[str], exclude: list[str]):
+def test_parse_branch_selection(
+    branches: str | None,
+    select: list[str] | None,
+    exclude: list[str] | None,
+) -> None:
     parsed_select, parsed_exclude = parse_branch_selection(branches)
     assert parsed_select == select
     assert parsed_exclude == exclude
 
 
 @pytest.mark.parametrize(
-    "branches, select, exclude",
+    "branches, expected",
     [
-        ("main,v*", ["main", "v1.0", "v2.0"], []),
-        ("-v2.*", ["main", "v1.0"], ["v2.0"]),
-        ("-v*", ["main"], ["v1.0", "v2.0"]),
+        ("main,v*", ["main", "v1.0", "v2.0"]),
+        ("-v2.*", ["v1.0", "main"]),
+        ("-v*", ["main"]),
+        ("v*,v1.0,main", ["v1.0", "v2.0", "main"]),
+        ("main,v*,-v2.0", ["main", "v1.0"]),
+        ("-v2.0,main,v*", ["main", "v1.0"]),
+        ("main,-main", []),
+        ("main,abc123,-abc*,-abc123", ["main"]),
+        ("abc123,main", ["abc123", "main"]),
     ],
 )
-def test_parse_branch_selection_regex(branches: str, select: list[str], exclude: list[str]):
-    parsed_select, parsed_exclude = parse_branch_selection(branches)
-
-    ver = VersionedDocs(
-        {
-            "chdir": ".",
-            "output_dir": OUTPATH,
-            "git_root": BASEPATH.parent,
-            "local_conf": "docs/conf.py",
-            "select_branches": parsed_select,
-            "exclude_branches": parsed_exclude,
-            "main_branch": "main",
-            "quite": False,
-            "verbose": True,
-            "force_branches": True,
-        },
-        debug=True,
-    )
-    _names_versions_to_pre_build = [x.name for x in ver._versions_to_pre_build]
-    for tag in select:
-        assert tag in _names_versions_to_pre_build
-    for tag in exclude:
-        assert tag not in _names_versions_to_pre_build
+def test_select_versions(branches: str, expected: list[str]) -> None:
+    versions: list[Version] = [PseudoBranch(name) for name in ("v1.0", "v2.0", "main")]
+    include, exclude = parse_branch_selection(branches)
+    selected = select_versions(versions, include, exclude, force=True)
+    assert [version.name for version in selected] == expected
 
 
-def test_top_level_index():
+def test_top_level_index() -> None:
     assert OUTPATH.exists()
     assert (OUTPATH / "index.html").is_file()
 
 
-def test_branch_selection():
+def test_branch_selection() -> None:
     # v1.0 and main should exist, v2.0/any other shouldn't
     versions_should_exist = list(VERSIONS_SUPPOSED.keys())
     # `versions_should_exist` plus top-level index.html
@@ -82,21 +77,18 @@ def test_branch_selection():
 
 
 @pytest.mark.parametrize("ver, file", [(x, z) for x, y in VERSIONS_SUPPOSED.items() for z in y])
-def test_injected_hyperlinks(ver: str, file: str):
-    assert (OUTPATH / ver / file).is_file()
-
-    data = None
-    with open(OUTPATH / ver / file) as f:
-        data = f.read()
-    soup = bs(data, features="html.parser")
-    injected_code = soup.find_all(class_="injected")
+def test_injected_hyperlinks(ver: str, file: str) -> None:
+    page = OUTPATH / ver / file
+    assert page.is_file()
+    soup = bs(page.read_text(encoding="utf-8"), features="html.parser")
+    injected_code = soup.select(".injected")
 
     # Injected code must exist
     assert injected_code
 
     for inj in injected_code:
         # All hyper-links in the injected code
-        hyperlinks = inj.find_all("a")
+        hyperlinks = inj.select("a")
         hyperlinks_text = {x.text for x in hyperlinks}
 
         # Makesure all versions exist in hyperlinks
@@ -105,6 +97,6 @@ def test_injected_hyperlinks(ver: str, file: str):
 
         # Test hyperlinks
         for link in hyperlinks:
-            url = Path(link.attrs.get("href"))
-            filepath = (OUTPATH / ver / file).parent / url
-            assert filepath.is_file()
+            href = link.get("href")
+            assert isinstance(href, str)
+            assert (page.parent / href).is_file()

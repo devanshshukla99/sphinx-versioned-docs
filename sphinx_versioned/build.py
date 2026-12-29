@@ -14,7 +14,7 @@ from sphinx.errors import SphinxError
 from sphinx import application, config as sphinx_config
 from sphinx_versioned.lib import ConfigInject
 from sphinx_versioned.sphinx_ import EventHandlers
-from sphinx_versioned.versions import BuiltVersions, GitVersions, PseudoBranch
+from sphinx_versioned.versions import BuiltVersions, GitVersions, PseudoBranch, Version
 
 log = logging.getLogger(__name__)
 
@@ -36,6 +36,33 @@ class BuildConfig(TypedDict):
     reset_intersphinx_mapping: NotRequired[bool]
     sphinx_compatibility: NotRequired[bool]
     floating_badge: NotRequired[bool]
+
+
+def select_versions(
+    versions: list[Version],
+    include: list[str] | None = None,
+    exclude: list[str] | None = None,
+    force: bool = False,
+) -> list[Version]:
+    """Select unique versions matching the supplied patterns."""
+
+    available = {version.name: version for version in versions}
+    selected = {} if include else available.copy()
+    for pattern in include or ():
+        matches = fnmatch.filter(available, pattern)
+        if matches:
+            selected.update((name, available[name]) for name in matches)
+        elif force:
+            log.warning("Forcing build for branch `%s`", pattern)
+            selected[pattern] = PseudoBranch(pattern)
+        else:
+            log.error("Branch not found: `%s`; use --force to force the build", pattern)
+
+    for pattern in exclude or ():
+        for name in fnmatch.filter(selected, pattern):
+            del selected[name]
+
+    return list(selected.values())
 
 
 class VersionedDocs:
@@ -62,12 +89,14 @@ class VersionedDocs:
         self.local_conf = Path(config["local_conf"])
         self._handle_paths()
 
-        self.select_branches = config.get("select_branches")
-        self.exclude_branches = config.get("exclude_branches")
-        self._versions_to_build = []
-        self._all_branches = self.versions.all_versions
-        self._lookup_branch = {x.name: x for x in self._all_branches}
-        self._select_exclude_branches()
+        self._versions_to_pre_build = select_versions(
+            self.versions.all_versions,
+            config.get("select_branches"),
+            config.get("exclude_branches"),
+            self.force_branches,
+        )
+        self._versions_to_build: list[Version] = []
+        log.info("selected branches: %s", [x.name for x in self._versions_to_pre_build])
 
         self.main_branch = config.get("main_branch") or (
             self.versions.active_branch.name if self.force_branches else "main"
@@ -77,6 +106,9 @@ class VersionedDocs:
             return
 
         self.prebuild()
+        if not self._versions_to_build:
+            log.error("No versions to build.")
+            raise SystemExit(1)
 
         # Adds our extension to the sphinx-config
         application.Config = ConfigInject
@@ -122,46 +154,6 @@ class VersionedDocs:
 
         log.info("located conf.py")
 
-    def _select_branches(self) -> None:
-        if not self.select_branches:
-            self._versions_to_pre_build = self._all_branches
-            return
-
-        for tag in self.select_branches:
-            filtered_tags = fnmatch.filter(self._lookup_branch.keys(), tag)
-            if filtered_tags:
-                self._versions_to_pre_build.extend([self._lookup_branch.get(x) for x in filtered_tags])
-            elif self.force_branches:
-                log.warning(f"Forcing build for branch `{tag}`, be careful, it may or may not exist!")
-                self._versions_to_pre_build.append(PseudoBranch(tag))
-            else:
-                log.critical(f"Branch not found/selected: `{tag}`, use `--force` to force the build")
-
-        return
-
-    def _exclude_branches(self) -> None:
-        if not self.exclude_branches:
-            return
-
-        _names_versions_to_pre_build = [x.name for x in self._versions_to_pre_build]
-        for tag in self.exclude_branches:
-            filtered_tags = fnmatch.filter(_names_versions_to_pre_build, tag)
-            for x in filtered_tags:
-                self._versions_to_pre_build.remove(self._lookup_branch.get(x))
-
-        return
-
-    def _select_exclude_branches(self) -> list:
-        log.debug(f"Instructions to select: `{self.select_branches}`")
-        log.debug(f"Instructions to exclude: `{self.exclude_branches}`")
-        self._versions_to_pre_build = []
-
-        self._select_branches()
-        self._exclude_branches()
-
-        log.info(f"selected branches: `{[x.name for x in self._versions_to_pre_build]}`")
-        return
-
     def _generate_top_level_index(self) -> None:
         """Generate a top-level ``index.html`` which redirects to the main-branch version specified
         via ``main_branch``.
@@ -173,7 +165,7 @@ class VersionedDocs:
             )
             return
 
-        log.info(f"main branch: `{self.main_branch}`; generating top-level `index.html`")
+        log.info("main branch: `%s`; generating top-level `index.html`", self.main_branch)
         with open(self.output_dir / "index.html", "w") as findex:
             findex.write(f"""
                 <!DOCTYPE html>

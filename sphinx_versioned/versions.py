@@ -27,6 +27,9 @@ class PseudoBranch:
         return self.name
 
 
+Version = git.Reference | PseudoBranch
+
+
 class _BranchTag(ABC):
     """Abstract base class for getting relative paths of branches and tags as properties."""
 

@@ -57,8 +57,9 @@ These command line options must be specified when executing the ``sphinx-version
 
 .. option:: -b <branch names>, --branch <branch names>
 
-    Build documentation for selected branches and tags.
-    The branch/tag names can be separated by ``,`` or ``|`` and supports regex.
+    Select branches and tags by name or shell-style pattern. Separate patterns with
+    commas, spaces or ``|``. Prefix a pattern with ``-`` to exclude matching versions.
+    Exclusions apply last. With only exclusions, the builder starts with all branches and tags.
 
     Example: ``sphinx-versioned --branch="main, v1.0, v2.0"``
 
