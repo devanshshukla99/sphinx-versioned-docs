@@ -75,3 +75,27 @@ def test_build_reads_current_options(project: Project, monkeypatch: pytest.Monke
     monkeypatch.setattr("sphinx_versioned.build.build_main", build)
     docs.prebuild()
     assert calls == [("-vv",)]
+
+
+def test_detached_prebuild_failure(project: Project, monkeypatch: pytest.MonkeyPatch) -> None:
+    repo, options = project
+    repo.git.checkout("--detach", "main")
+    original = repo.head.commit
+    targets: list[Path] = []
+
+    def build(argv: tuple[str, ...]) -> int:
+        target = Path(argv[1])
+        targets.append(target)
+        asset = target / "readonly"
+        asset.write_text("asset")
+        asset.chmod(0o444)
+        return int(repo.head.commit == original)
+
+    monkeypatch.setattr("sphinx_versioned.build.build_main", build)
+    result = VersionedDocs({**options, "select_branches": ["main", "release"], "prebuild_branches": True})
+
+    assert [version.name for version in result._built_version] == ["release"]
+    assert repo.head.is_detached
+    assert repo.head.commit == original
+    assert len(targets) == 3
+    assert all(not target.exists() for target in targets)

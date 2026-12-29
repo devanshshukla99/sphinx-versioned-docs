@@ -1,12 +1,12 @@
 """Common objects used throughout the project."""
 
-import atexit
-import functools
 import os
 import re
+import atexit
 import shutil
-import tempfile
 import weakref
+import tempfile
+import functools
 
 import logging
 
@@ -20,8 +20,10 @@ class ConfigInject(SphinxConfig):
     """Inject this extension into `self.extensions`. Append after user's extensions."""
 
     def __init__(self, *args):
-        super().__init__(*args)
+        super(ConfigInject, self).__init__(*args)
         self.extensions.append("sphinx_versioned.sphinx_")
+
+    pass
 
 
 class HandledError(Exception):
@@ -29,52 +31,13 @@ class HandledError(Exception):
 
     def __init__(self):
         """Constructor."""
-        super().__init__(None)
+        super(HandledError, self).__init__(None)
 
     def show(self, **_):
         """Error messages should be logged before raising this exception."""
         log.critical("Failure.")
 
-
-class TempDir:
-    """Similar to TemporaryDirectory in Python 3.x but with tuned weakref implementation.
-
-    Parameters
-    ----------
-    defer_atexit: :class:`bool`
-        cleanup() to atexit instead of after garbage collection.
-    """
-
-    def __init__(self, defer_atexit=False):
-        """Constructor.
-
-        :param bool defer_atexit: cleanup() to atexit instead of after garbage collection.
-        """
-        self.name = tempfile.mkdtemp("sphinx_versioned")
-        if defer_atexit:
-            atexit.register(shutil.rmtree, self.name, True)
-            return
-        try:
-            weakref.finalize(self, shutil.rmtree, self.name, True)
-        except AttributeError:
-            weakref.proxy(self, functools.partial(shutil.rmtree, self.name, True))
-
-    def __enter__(self):
-        """Return directory path."""
-        return self.name
-
-    def __exit__(self, *_):
-        """Cleanup when exiting context."""
-        self.cleanup()
-
-    def cleanup(self):
-        """Recursively delete directory."""
-        shutil.rmtree(
-            self.name,
-            onerror=lambda *a: os.chmod(a[1], __import__("stat").S_IWRITE) or os.unlink(a[1]),
-        )
-        if os.path.exists(self.name):
-            raise OSError(17, f"File exists: '{self.name}'")
+    pass
 
 
 def mp_sphinx_compatibility() -> bool:
@@ -83,7 +46,7 @@ def mp_sphinx_compatibility() -> bool:
     to add compatibility for versions using older sphinx
     """
     log.info("Monkeypatching older sphinx app.add_stylesheet -> app.add_css_file")
-    application.Sphinx.add_stylesheet = application.Sphinx.add_css_file  # type: ignore[attr-defined]
+    application.Sphinx.add_stylesheet = application.Sphinx.add_css_file
 
     return True
 
