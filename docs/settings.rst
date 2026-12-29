@@ -79,7 +79,7 @@ These command line options must be specified when executing the ``sphinx-version
 
 .. option:: -v, --verbose
 
-    Pass ``-vv`` to Sphinx for verbose output. Default is `False`.
+    Pass ``-vv`` directly to Sphinx for verbose output. Default is `False`.
 
 .. option:: -log <level>, --log <level>
 

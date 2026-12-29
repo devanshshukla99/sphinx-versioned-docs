@@ -47,7 +47,7 @@ Issues = "https://github.com/devanshshukla99/sphinx-versioned-docs/issues"
 Changelog = "https://github.com/devanshshukla99/sphinx-versioned-docs/blob/main/CHANGELOG.rst"
 
 [project.scripts]
-sphinx-versioned = "sphinx_versioned.__main__:app"
+sphinx-versioned = "sphinx_versioned.cli:app"
 
 [tool.setuptools_scm]
 version_file = "sphinx_versioned/_version.py"

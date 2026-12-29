@@ -5,10 +5,10 @@ API documentation
 Entry application
 -----------------
 
-The entry point for the package ``sphinx-versioned-docs`` is through :func:`sphinx_versioned.__main__.main`.
-The function is actually a Typer CLI with the various command-line options available.
+Both ``sphinx-versioned`` and ``python -m sphinx_versioned`` run the Typer app
+defined in :mod:`sphinx_versioned.cli`.
 
-.. automodule:: sphinx_versioned.__main__
+.. automodule:: sphinx_versioned.cli
     :members:
     :private-members:
     :show-inheritance:
