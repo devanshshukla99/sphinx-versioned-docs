@@ -150,6 +150,17 @@ def test_rejects_ambiguous_branch_before_checkout(project: Project) -> None:
     assert repo.active_branch.name == "main"
 
 
+@pytest.mark.parametrize("name", ["heads/main", "HEAD", "@"])
+def test_build_uses_exact_tag(project: Project, tmp_path: Path, name: str) -> None:
+    repo, options = project
+    repo.git.update_ref(f"refs/tags/{name}", "release")
+
+    VersionedDocs({**options, "select_branches": [name], "main_branch": name})
+
+    assert (tmp_path / "output" / name / "index.html").is_file()
+    assert repo.active_branch.name == "main"
+
+
 def test_restores_detached_commit_with_matching_branch(project: Project) -> None:
     repo, options = project
     original = repo.heads.release.commit
@@ -185,6 +196,39 @@ def test_restores_head_after_post_checkout_failure(project: Project, tmp_path: P
         assert repo.active_branch.name == "main"
     assert repo.head.commit == original
     assert not any((tmp_path / "output").iterdir())
+
+
+def test_force_builds_revision(project: Project, tmp_path: Path) -> None:
+    repo, options = project
+    # A branch matching the requested commit's full hash points at broken docs
+    repo.create_head(repo.heads.release.commit.hexsha, "main")
+    options.update(force_branches=True, select_branches=["HEAD~1"], main_branch="HEAD~1")
+    VersionedDocs(options)
+
+    assert (tmp_path / "output" / "HEAD~1" / "index.html").is_file()
+    assert repo.active_branch.name == "main"
+
+
+@pytest.mark.parametrize("prebuild", [True, False])
+def test_force_pins_previous_checkout(project: Project, prebuild: bool) -> None:
+    repo, options = project
+    repo.create_head("other", "main")
+    repo.git.checkout("release")
+    repo.git.checkout("main")
+    builds: list[git.Commit] = []
+
+    def build(argv: tuple[str, ...]) -> int:
+        builds.append(repo.head.commit)
+        return 0
+
+    options.update(force_branches=True, select_branches=["other", "@{-1}"], prebuild_branches=prebuild)
+    with patch("sphinx_versioned.build.build_main", build):
+        docs = VersionedDocs(options)
+
+    expected = [repo.heads.other.commit, repo.heads.release.commit]
+    assert builds == (expected * 2 if prebuild else expected)
+    assert [version.name for version in docs._built_version] == ["other", "@{-1}"]
+    assert repo.active_branch.name == "main"
 
 
 def test_branch_tag_collision(project: Project, caplog: pytest.LogCaptureFixture) -> None:

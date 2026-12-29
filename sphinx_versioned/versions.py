@@ -67,11 +67,30 @@ class GitVersions:
                 raise ValueError(msg)
 
         self.all_versions: list[Version] = [*self.repo.tags, *self.repo.branches]
+        self._pinned_revisions: dict[str, str] = {}
 
         if self.repo.head.is_detached and force_branches:
             self.all_versions.append(self.active_branch)
 
         log.debug("Found versions: %s", [x.name for x in self.all_versions])
+
+    def pin_revisions(self, versions: list[Version]) -> None:
+        """Pin tags by full ref and resolve forced expressions before HEAD changes."""
+        for version in versions:
+            if isinstance(version, git.Head):
+                continue
+
+            try:
+                if isinstance(version, PseudoBranch):
+                    # Appending ^{commit} would change the search pattern for :/message.
+                    oid = self.repo.git.rev_parse("--verify", "--end-of-options", version.name)
+                    commit = self.repo.commit(oid)
+                else:
+                    commit = version.commit
+                self._pinned_revisions[version.name] = commit.hexsha
+            except (git.GitCommandError, ValueError) as error:
+                log.error("Cannot resolve %s to a commit: %s", version.name, error)
+                raise SystemExit(1)
 
     def checkout(self, name: str, *, detach: bool = False) -> None:
         """Check out the branch/tag by its ``name``.
@@ -83,14 +102,16 @@ class GitVersions:
         detach : :class:`bool`
             Restore a detached HEAD using the commit hash in ``name``.
         """
+        oid = name if detach else self._pinned_revisions.get(name)
+
         # Git interprets a bare `@` as `HEAD` even when `refs/heads/@` exists
-        if name.startswith("-") or name == "@":
+        if name.startswith("-") or (name == "@" and not oid):
             log.error("Invalid revision: %s", name)
             raise SystemExit(1)
 
         log.debug("Checking out: `%s`", name)
         try:
-            revision = ("--detach", f"{name}^{{commit}}") if detach else (name,)
+            revision = ("--detach", f"{oid}^{{commit}}") if oid else (name,)
             # A trailing -- prevents Git from treating a missing revision as a tracked path.
             self.repo.git.checkout(*revision, "--")
         except git.GitCommandError as error:

@@ -213,6 +213,7 @@ class VersionedDocs:
         The method carries out the transaction via the internal build method
         :meth:`~sphinx_versioned.build.VersionedDocs._build`.
         """
+        self.versions.pin_revisions(self._versions_to_pre_build)
         if not self.prebuild_branches:
             self._versions_to_build = self._versions_to_pre_build
             return
