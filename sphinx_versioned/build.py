@@ -3,7 +3,7 @@ import logging
 import shutil
 from contextlib import chdir
 from pathlib import Path
-from tempfile import TemporaryDirectory
+from tempfile import TemporaryDirectory, mkdtemp
 from typing import Never, NotRequired, TypedDict
 
 from rich import print as rich_print
@@ -238,13 +238,15 @@ class VersionedDocs:
 
         The method carries out the transaction via the internal build method
         :meth:`~sphinx_versioned.build.VersionedDocs._build`.
+        Defer copying until all checkouts finish, since older revisions may track output files.
         """
         if not self._versions_to_build:
             _fail("No versions to build.")
         self._built_version: list[Version] = []
 
-        for version in self._versions_to_build:
-            with TemporaryDirectory(suffix="sphinx_versioned") as target:
+        with TemporaryDirectory(suffix="sphinx_versioned") as staging:
+            outputs = [(version, mkdtemp(dir=staging)) for version in self._versions_to_build]
+            for version, target in outputs:
                 log.info("Building %s", version.name)
                 handlers = EventHandlers(
                     current_version=version.name,
@@ -257,6 +259,8 @@ class VersionedDocs:
                 except SphinxError:
                     log.error("Build failed for %s", version.name)
                     raise SystemExit(-1)
+
+            for version, target in outputs:
                 destination = self.output_dir / version.name
                 shutil.copytree(target, destination, dirs_exist_ok=True)
                 self._built_version.append(version)

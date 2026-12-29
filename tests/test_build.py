@@ -198,6 +198,25 @@ def test_restores_head_after_post_checkout_failure(project: Project, tmp_path: P
     assert not any((tmp_path / "output").iterdir())
 
 
+def test_publish_after_checkouts_with_tracked_output(project: Project, tmp_path: Path) -> None:
+    repo, options = project
+    repo.git.checkout("release")
+    page = tmp_path / "output" / "release" / "index.html"
+    page.parent.mkdir(parents=True)
+    page.write_text("Old tracked page")
+    repo.index.add(["output/release/index.html"])
+    repo.index.commit("Track an old build")
+    repo.create_head("other")
+    repo.git.checkout("main")
+
+    VersionedDocs({**options, "select_branches": ["release", "other"]})
+
+    assert repo.active_branch.name == "main"
+    assert not repo.is_dirty()
+    assert "Other versions" in page.read_text(encoding="utf-8")
+    assert (tmp_path / "output" / "other" / "index.html").is_file()
+
+
 @pytest.mark.parametrize("version, prebuild", [("release", True), ("v1", False)])
 def test_checkout_preserves_ignored_output(
     project: Project, tmp_path: Path, version: str, prebuild: bool
