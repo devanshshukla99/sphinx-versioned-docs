@@ -4,6 +4,7 @@ import git
 import pytest
 
 from sphinx_versioned.build import BuildConfig, VersionedDocs
+from sphinx_versioned.versions import BuiltVersions, GitVersions
 
 Project = tuple[git.Repo, BuildConfig]
 
@@ -39,6 +40,27 @@ def project(tmp_path: Path) -> Project:
         "force_branches": False,
         "quite": True,
         "verbose": False,
+    }
+
+
+def test_version_links(project: Project, tmp_path: Path) -> None:
+    repo, options = project
+
+    repo.create_head("feature/docs")
+    repo.git.tag("--no-sign", "v1")
+    repo.git.checkout("--detach", "main")
+
+    versions = GitVersions(options["git_root"], force_branches=True)
+    built = BuiltVersions(versions.all_versions)
+    commit = repo.head.commit.hexsha
+
+    assert not (tmp_path / "output").exists()
+    assert built.tags == {"v1": "../v1/index.html"}
+    assert built.branches == {
+        "feature/docs": "../feature/docs/index.html",
+        "main": "../main/index.html",
+        "release": "../release/index.html",
+        commit: f"../{commit}/index.html",
     }
 
 
