@@ -44,6 +44,9 @@ all = ["sphinx-versioned-docs[docs,tests]"]
 
 [project.urls]
 Homepage = "https://github.com/devanshshukla99/sphinx-versioned-docs"
+Documentation = "https://sphinx-versioned-docs.readthedocs.io/"
+Issues = "https://github.com/devanshshukla99/sphinx-versioned-docs/issues"
+Changelog = "https://github.com/devanshshukla99/sphinx-versioned-docs/blob/main/CHANGELOG.rst"
 
 [project.scripts]
 sphinx-versioned = "sphinx_versioned.__main__:app"
