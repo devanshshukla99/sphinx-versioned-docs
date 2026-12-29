@@ -111,9 +111,10 @@ class GitVersions:
 
         log.debug("Checking out: `%s`", name)
         try:
+            # Older revisions may track files that are now ignored, including published docs.
             revision = ("--detach", f"{oid}^{{commit}}") if oid else (name,)
             # A trailing -- prevents Git from treating a missing revision as a tracked path.
-            self.repo.git.checkout(*revision, "--")
+            self.repo.git.checkout("--no-overwrite-ignore", *revision, "--")
         except git.GitCommandError as error:
             log.error("Cannot check out %s: %s", name, error.stderr)
             raise SystemExit(1)

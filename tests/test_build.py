@@ -198,6 +198,31 @@ def test_restores_head_after_post_checkout_failure(project: Project, tmp_path: P
     assert not any((tmp_path / "output").iterdir())
 
 
+@pytest.mark.parametrize("version, prebuild", [("release", True), ("v1", False)])
+def test_checkout_preserves_ignored_output(
+    project: Project, tmp_path: Path, version: str, prebuild: bool
+) -> None:
+    repo, options = project
+    repo.git.checkout("release")
+    page = tmp_path / "output" / "main" / "index.html"
+    page.parent.mkdir(parents=True)
+    page.write_text("Old tracked page")
+    repo.index.add(["output/main/index.html"])
+    repo.index.commit("Track an old build")
+    repo.git.tag("--no-sign", "v1")
+
+    repo.git.checkout("main")
+    (tmp_path / ".gitignore").write_text("output/\n")
+    page.parent.mkdir(parents=True, exist_ok=True)
+    page.write_text("Current build")
+
+    assert_build_fails({**options, "select_branches": [version], "prebuild_branches": prebuild})
+
+    assert repo.active_branch.name == "main"
+    assert page.read_text() == "Current build"
+    assert not (tmp_path / "output" / version).exists()
+
+
 def test_force_builds_revision(project: Project, tmp_path: Path) -> None:
     repo, options = project
     # A branch matching the requested commit's full hash points at broken docs
