@@ -288,6 +288,111 @@ def test_force_rejects_same_destination(project: Project, tmp_path: Path) -> Non
     assert not any((tmp_path / "output").iterdir())
 
 
+def test_force_rejects_traversal_revision(
+    project: Project, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    repo, options = project
+    repo.git.checkout("release")
+    revision = ":/../../escaped"
+    commit = repo.index.commit("../../escaped")
+    assert repo.git.rev_parse(revision) == commit.hexsha
+
+    assert_build_fails({**options, "force_branches": True, "select_branches": [revision]})
+
+    assert f"Invalid version directory: {revision}" in caplog.text
+    assert not (tmp_path / "escaped").exists()
+    assert not any((tmp_path / "output").iterdir())
+
+
+def create_symlink(link: Path, target: Path) -> None:
+    try:
+        link.symlink_to(target, target_is_directory=target.is_dir())
+    except PermissionError:
+        pytest.skip("Creating symlinks requires additional privileges")
+
+
+def test_rejects_version_symlink_outside_output(project: Project, tmp_path: Path) -> None:
+    repo, options = project
+    repo.create_head("feature/guide", "release")
+    output = tmp_path / "output"
+    output.mkdir()
+
+    create_symlink(output / "feature", tmp_path / "docs")
+
+    assert_build_fails({**options, "select_branches": ["release", "feature/guide"]})
+
+    assert not (output / "release").exists()
+    assert not (tmp_path / "docs" / "guide").exists()
+
+
+@pytest.mark.parametrize("destination", ["index.html", "release/index.html", "release/_static"])
+def test_rejects_output_symlinks(project: Project, tmp_path: Path, destination: str) -> None:
+    _, options = project
+    output = tmp_path / "output"
+    (output / "release").mkdir(parents=True)
+    external = tmp_path / "external"
+    external.mkdir()
+    original = external / "index.html"
+    original.write_text("Original")
+    target = original if destination.endswith("index.html") else external
+
+    create_symlink(output / destination, target)
+
+    assert_build_fails(options)
+
+    assert list(external.iterdir()) == [original]
+    assert original.read_text() == "Original"
+    assert not (output / "release" / ".buildinfo").exists()
+
+
+@pytest.mark.parametrize("destination", ["output", "output/release"])
+def test_checkout_introduces_output_symlink(project: Project, tmp_path: Path, destination: str) -> None:
+    repo, options = project
+    repo.git.checkout("release")
+    link = tmp_path / destination
+    link.parent.mkdir(exist_ok=True)
+    external = tmp_path / "external"
+    external.mkdir()
+
+    create_symlink(link, external)
+    repo.git.add(destination)
+    repo.index.commit("Track a symlink on release")
+    repo.git.checkout("main")
+    assert not link.is_symlink()
+
+    assert_build_fails(options)
+
+    assert not any(external.iterdir())
+    assert repo.active_branch.name == "main"
+
+
+@pytest.mark.parametrize("destination", ["index.html", "release/index.html"])
+def test_rechecks_output_before_writing(project: Project, tmp_path: Path, destination: str) -> None:
+    repo, options = project
+    repo.create_head("other", "release")
+    original = tmp_path / "original"
+    original.write_text("Original")
+    targets: list[Path] = []
+
+    def build(argv: tuple[str, ...]) -> int:
+        target = Path(argv[1])
+        targets.append(target)
+        (target / "index.html").write_text("Generated page")
+        if repo.active_branch.name == "other":
+            link = tmp_path / "output" / destination
+            link.parent.mkdir(exist_ok=True)
+            create_symlink(link, original)
+        return 0
+
+    with patch("sphinx_versioned.build.build_main", build):
+        assert_build_fails({**options, "select_branches": ["release", "other"]})
+
+    assert repo.active_branch.name == "main"
+    assert original.read_text() == "Original"
+    assert len(targets) == 2
+    assert all(not target.exists() for target in targets)
+
+
 def test_branch_tag_collision(project: Project, caplog: pytest.LogCaptureFixture) -> None:
     repo, options = project
     repo.git.tag("--no-sign", "release", "main")

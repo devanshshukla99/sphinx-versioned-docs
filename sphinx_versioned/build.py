@@ -156,10 +156,26 @@ class VersionedDocs:
         if not self.local_conf.exists():
             raise FileNotFoundError(f"conf.py not found at {self.local_conf.parent}")
 
+    def _validate_destination(self, relative: Path) -> Path:
+        """Check the original output root and every component of the destination."""
+        root = self._output_root
+        if self.output_dir.resolve() != root:
+            _fail(f"Output directory changed during the build: {self.output_dir}")
+
+        target = root / relative
+        if relative.is_absolute() or ".." in relative.parts or root not in target.resolve().parents:
+            _fail(f"Invalid version directory: {relative}")
+
+        if target.is_symlink() or any((root / parent).is_symlink() for parent in relative.parents):
+            _fail(f"Symlink in output path: {target}")
+        return target
+
     def _validate_version_path(self, version: Path) -> Path:
         """Reject symlinks and nested builds inside an existing build before merging into it."""
-        target = self._output_root / version
+        target = self._validate_destination(version)
         for entry in target.rglob("*"):
+            if entry.is_symlink():
+                _fail(f"Symlink inside version directory: {entry}")
             if entry.name == ".buildinfo" and entry.parent != target:
                 _fail(f"Version directory {target} contains existing version {entry.parent}.")
         return target
@@ -187,7 +203,7 @@ class VersionedDocs:
                 _fail(f"Existing version directory {path} would contain another version.")
 
         if Path(self.main_branch) in versions:
-            redirect = self._output_root / "index.html"
+            redirect = self._validate_destination(Path("index.html"))
             if Path("index.html") in directories or redirect.is_dir():
                 _fail(f"The top-level redirect conflicts with a version directory at {redirect}.")
 
@@ -203,7 +219,7 @@ class VersionedDocs:
             return
 
         log.info("main branch: `%s`; generating top-level `index.html`", self.main_branch)
-        with open(self._output_root / "index.html", "w") as findex:
+        with open(self._validate_destination(Path("index.html")), "w") as findex:
             findex.write(f"""
                 <!DOCTYPE html>
                 <html>
@@ -238,6 +254,10 @@ class VersionedDocs:
             ):
                 if build_main((str(self.local_conf.parent), target, *self._additional_args)) != 0:
                     raise SphinxError
+
+                if handlers is not None:
+                    # Check for tracked symlinks before the original checkout removes them.
+                    self._validate_version_path(Path(name))
 
     def prebuild(self) -> None:
         """Pre-build workflow.
