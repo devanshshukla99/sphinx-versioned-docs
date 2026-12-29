@@ -5,7 +5,7 @@ from pathlib import Path
 import git
 
 
-def prepare_ex_file(path: Path):
+def prepare_ex_file(path: Path) -> bool:
     with open(path / "example.rst", "w") as f:
         f.write("Obi-Wan\n")
         f.write("=======\n")
@@ -24,7 +24,7 @@ def prepare_ex_file(path: Path):
     return True
 
 
-def add_ex_file_to_index(path: Path):
+def add_ex_file_to_index(path: Path) -> bool:
     data = ""
     with open(path / "index.rst") as f:
         data = f.read()
@@ -33,18 +33,19 @@ def add_ex_file_to_index(path: Path):
         return True
 
     data = data.replace(
-        ":caption: Contents:", ":caption: Contents:\n\n   example.rst\n   code_ref/api_ref/example2.rst\n"
+        ":caption: Contents:",
+        ":caption: Contents:\n\n   example.rst\n   code_ref/api_ref/example2.rst\n",
     )
     with open(path / "index.rst", "w") as f:
         f.write(data)
     return True
 
 
-def prepare_repo(path: Path):
+def prepare_repo(path: Path) -> git.Repo:
     if (path / ".git").exists():
         print("Repo already exists...")
         print("Exiting...")
-        sys.exit(-1)
+        raise SystemExit(-1)
 
     print("No existing repo; making...")
     repo = git.Repo.init(path)
@@ -59,7 +60,7 @@ def prepare_repo(path: Path):
     return repo
 
 
-def main(path: str | Path):
+def main(path: str | Path) -> bool:
     path = Path(path)
     basepath = path / "docs"
 

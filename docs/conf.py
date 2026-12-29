@@ -12,7 +12,7 @@
 
 import os
 import sys
-from importlib.metadata import version
+from importlib import metadata
 
 sys.path.insert(0, os.path.abspath(".."))
 
@@ -25,7 +25,7 @@ copyright = "2023, devanshshukla99"
 author = "devanshshukla99"
 
 # The full version, including alpha/beta/rc tags
-release = version(project)
+release = metadata.version(project)
 
 # -- General configuration ---------------------------------------------------
 

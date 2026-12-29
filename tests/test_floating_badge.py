@@ -16,13 +16,13 @@ BASEPATH = Path(os.getcwd()) / "docs"
 OUTPATH = BASEPATH / "_build"
 
 
-def test_top_level_index():
+def test_top_level_index() -> None:
     assert OUTPATH.exists()
     assert (OUTPATH / "index.html").is_file()
 
 
 @pytest.mark.parametrize("ver, file", [(x, z) for x, y in VERSIONS_SUPPOSED.items() for z in y])
-def test_floating_version_selector_menu(ver: str, file: str):
+def test_floating_version_selector_menu(ver: str, file: str) -> None:
     assert OUTPATH.exists()
     assert (OUTPATH / ver).exists()
     assert (OUTPATH / ver / file).is_file()

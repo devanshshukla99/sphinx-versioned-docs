@@ -1,5 +1,9 @@
+import shutil
+import subprocess
+import sys
 from pathlib import Path
 from unittest.mock import patch
+from urllib.parse import urljoin
 
 import git
 import pytest
@@ -10,6 +14,7 @@ from typer.testing import CliRunner
 from sphinx_versioned.build import BuildConfig, VersionedDocs
 from sphinx_versioned.cli import app
 from sphinx_versioned.lib import ConfigInject
+from sphinx_versioned.sphinx_ import PACKAGE_DIR
 from sphinx_versioned.versions import BuiltVersions, GitVersions
 
 Project = tuple[git.Repo, BuildConfig]
@@ -247,6 +252,26 @@ def test_checkout_preserves_ignored_output(
     assert not (tmp_path / "output" / version).exists()
 
 
+def test_editable_install_builds_revision_without_package(project: Project, tmp_path: Path) -> None:
+    repo, _ = project
+    shutil.copytree(PACKAGE_DIR, tmp_path / "sphinx_versioned", ignore=shutil.ignore_patterns("__pycache__"))
+    repo.git.add("sphinx_versioned")
+    repo.index.commit("Add the extension only on main")
+
+    # Import from this checkout, as an editable install would.
+    subprocess.run(
+        [sys.executable, "-B", "-m", "sphinx_versioned", "-b", "release", "-m", "release"],
+        cwd=tmp_path,
+        check=True,
+    )
+
+    output = tmp_path / "docs" / "_build" / "release"
+    assert parse_html(output / "index.html").select_one(".rst-versions")
+    for asset in ("_rst_properties.css", "_rtd_versions.js", "badge_only.css", "fontawesome-webfont.woff"):
+        assert (output / "_static" / asset).read_bytes() == (PACKAGE_DIR / "_static" / asset).read_bytes()
+    assert repo.active_branch.name == "main"
+
+
 def test_force_builds_revision(project: Project, tmp_path: Path) -> None:
     repo, options = project
     # A branch matching the requested commit's full hash points at broken docs
@@ -278,6 +303,21 @@ def test_force_pins_previous_checkout(project: Project, prebuild: bool) -> None:
     assert builds == (expected * 2 if prebuild else expected)
     assert [version.name for version in docs._built_version] == ["other", "@{-1}"]
     assert repo.active_branch.name == "main"
+
+
+def test_force_normalizes_version_links(project: Project, tmp_path: Path) -> None:
+    repo, options = project
+    repo.git.checkout("release")
+    repo.index.commit("one/a")
+    revision = ":/one/."
+    options.update(force_branches=True, select_branches=["release", revision], main_branch=revision)
+    VersionedDocs(options)
+
+    output = tmp_path / "output"
+    page = output / revision / "index.html"
+    links = {a.get_text(): a["href"] for a in parse_html(page).select(".rst-other-versions a")}
+    assert links == {"release": "../../release/index.html", revision: "../../%3A/one/index.html"}
+    assert "url = %3A/one/index.html" in (output / "index.html").read_text()
 
 
 def test_force_rejects_same_destination(project: Project, tmp_path: Path) -> None:
@@ -549,6 +589,66 @@ def test_rebuild_preserves_existing_nested_version(project: Project, tmp_path: P
 
     assert (nested / "index.html").read_text() == "Nested version"
     assert (root / "index.html").read_text() == "Published release"
+
+
+def test_version_labels_are_escaped(project: Project, tmp_path: Path) -> None:
+    repo, options = project
+    branch = "docs&copy;"
+    tag = "v&copy;"
+    repo.create_head(branch, "release")
+    repo.git.tag("--no-sign", tag, "release")
+
+    VersionedDocs({**options, "select_branches": [branch, tag], "main_branch": branch})
+
+    html = parse_html(tmp_path / "output" / branch / "index.html")
+
+    element = html.select_one(".rst-current-version")
+    assert element is not None
+    assert branch in element.get_text()
+    assert [a.get_text() for a in html.select(".rst-other-versions a")] == [tag, branch]
+
+
+def test_nested_version_navigation(project: Project, tmp_path: Path) -> None:
+    repo, options = project
+    repo.git.checkout("-b", "feature/#123", "release")
+    guide = tmp_path / "docs" / "guide"
+    guide.mkdir()
+
+    (guide / "start.rst").write_text(":orphan:\n\nStart\n=====\n")
+
+    repo.index.add(["docs/guide/start.rst"])
+    repo.index.commit("Add nested page")
+    repo.git.tag("--no-sign", "stable/v1", "release")
+
+    versions = ["feature/#123", "stable/v1", "release"]
+    VersionedDocs({**options, "select_branches": versions, "main_branch": "feature/#123"})
+
+    output = tmp_path / "output"
+    redirect = parse_html(output / "index.html")
+
+    refresh = redirect.select_one('meta[http-equiv="refresh"]')
+    assert refresh is not None
+
+    content = refresh["content"]
+    assert isinstance(content, str)
+    assert content.split("=", 1)[1].strip() == "feature/%23123/index.html"
+
+    for version, filename in [("feature/#123", "guide/start.html"), ("stable/v1", "index.html")]:
+        page = output / version / filename
+        html = parse_html(page)
+        links = {a.get_text(): a["href"] for a in html.select(".rst-other-versions a")}
+
+        for target in versions:
+            href = links[target]
+            assert isinstance(href, str)
+            assert urljoin(page.as_uri(), href) == (output / target / "index.html").as_uri()
+
+        form = html.select_one("#flyout-search-form")
+        assert form is not None
+
+        action = form["action"]
+        assert isinstance(action, str)
+        assert urljoin(page.as_uri(), action) == (output / version / "search.html").as_uri()
 
 
 def test_debug_build_config(project: Project, tmp_path: Path) -> None:

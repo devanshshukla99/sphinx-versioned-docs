@@ -39,8 +39,12 @@ jobs:
           python-version: "3.11"
       - name: Run sphinx-versioned to build docs
         run: |
-          python -m pip install -e .[docs]
+          # Historical tags import pkg_resources from their Sphinx conf.py.
+          python -m pip install '.[docs]' 'setuptools<82'
           sphinx-versioned
+          # Prebuilds skip broken versions. Require the redirect and a historical release.
+          test -s docs/_build/index.html
+          test -s docs/_build/v1.4/index.html
       - name: Setup Pages
         uses: actions/configure-pages@v3
       - name: Upload artifact
