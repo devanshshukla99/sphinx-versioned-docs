@@ -4,7 +4,7 @@ import shutil
 from contextlib import chdir
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import NotRequired, TypedDict
+from typing import Never, NotRequired, TypedDict
 
 from rich import print as rich_print
 from rich.text import Text
@@ -16,6 +16,11 @@ from sphinx_versioned.sphinx_ import EventHandlers
 from sphinx_versioned.versions import BuiltVersions, GitVersions, PseudoBranch, Version
 
 log = logging.getLogger(__name__)
+
+
+def _fail(message: str) -> Never:
+    log.error(message)
+    raise SystemExit(1)
 
 
 class BuildConfig(TypedDict):
@@ -45,7 +50,13 @@ def select_versions(
 ) -> list[Version]:
     """Select unique versions matching the supplied patterns."""
 
-    available = {version.name: version for version in versions}
+    available: dict[str, Version] = {}
+    collisions: set[str] = set()
+    for version in versions:
+        if version.name in available:
+            collisions.add(version.name)
+        available[version.name] = version
+
     selected = {} if include else available.copy()
     for pattern in include or ():
         matches = fnmatch.filter(available, pattern)
@@ -60,6 +71,10 @@ def select_versions(
     for pattern in exclude or ():
         for name in fnmatch.filter(selected, pattern):
             del selected[name]
+
+    if conflicts := collisions & selected.keys():
+        refs = ", ".join(f"refs/heads/{name} and refs/tags/{name}" for name in sorted(conflicts))
+        _fail(f"Conflicting output directories for {refs}. Exclude or rename the conflicting refs.")
 
     return list(selected.values())
 
@@ -224,8 +239,7 @@ class VersionedDocs:
         :meth:`~sphinx_versioned.build.VersionedDocs._build`.
         """
         if not self._versions_to_build:
-            log.error("No versions to build.")
-            raise SystemExit(1)
+            _fail("No versions to build.")
         self._built_version: list[Version] = []
 
         for version in self._versions_to_build:

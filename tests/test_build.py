@@ -52,6 +52,13 @@ def parse_html(path: Path) -> BeautifulSoup:
     return BeautifulSoup(path.read_text(encoding="utf-8"), "html.parser")
 
 
+def assert_build_fails(options: BuildConfig) -> None:
+    with pytest.raises(SystemExit) as exc:
+        VersionedDocs(options)
+
+    assert exc.value.code == 1
+
+
 def test_version_links(project: Project, tmp_path: Path) -> None:
     repo, options = project
 
@@ -71,6 +78,20 @@ def test_version_links(project: Project, tmp_path: Path) -> None:
         "release": "../release/index.html",
         commit: f"../{commit}/index.html",
     }
+
+
+def test_branch_tag_collision(project: Project, caplog: pytest.LogCaptureFixture) -> None:
+    repo, options = project
+    repo.git.tag("--no-sign", "release", "main")
+
+    assert_build_fails(options)
+
+    assert "refs/heads/release" in caplog.text
+    assert "refs/tags/release" in caplog.text
+    assert repo.active_branch.name == "main"
+
+    docs = VersionedDocs({**options, "select_branches": None, "exclude_branches": ["release"]}, debug=True)
+    assert [version.name for version in docs._versions_to_pre_build] == ["main"]
 
 
 def test_debug_build_config(project: Project, tmp_path: Path) -> None:
