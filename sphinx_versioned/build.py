@@ -105,10 +105,6 @@ class VersionedDocs:
             return
 
         self.prebuild()
-        if not self._versions_to_build:
-            log.error("No versions to build.")
-            raise SystemExit(1)
-
         self.build()
         self._generate_top_level_index()
 
@@ -167,45 +163,31 @@ class VersionedDocs:
                 {self.main_branch}/index.html" />
                 </head>
             """)
-        return
 
-    def _build(self, name: str, versions: BuiltVersions | None = None) -> None:
+    def _build(self, name: str, target: str, handlers: EventHandlers | None = None) -> None:
         """Internal build method which carries out the pre-build or build
-        inside a temporary directory, then copies the files to the output directory
-        if it's not a pre-build.
+        inside a temporary directory.
 
         Parameters
         ----------
         name : :class:`str`
-            Branch, tag or commit to build.
-        versions : :class:`sphinx_versioned.versions.BuiltVersions` or None
-            Versions to link in the flyout menu. Omit for a pre-build.
+            Name of the branch, tag or commit to build.
+        target : :class:`str`
+            Temporary output directory.
+        handlers : :class:`~sphinx_versioned.sphinx_.EventHandlers` or None
+            Sphinx event handlers for the version selector. Omit for a pre-build.
         """
-        with (
-            self.versions.checked_out(name),
-            TemporaryDirectory(suffix="sphinx_versioned") as target,
-        ):
-            handlers = None
-            if versions is not None:
-                handlers = EventHandlers(
-                    current_version=name,
-                    versions=versions,
-                    reset_intersphinx_mapping=self.config.get("reset_intersphinx_mapping", False),
-                    floating_badge=self.config.get("floating_badge", False),
-                )
-
+        with self.versions.checked_out(name):
             with sphinx_environment(handlers, self.config.get("sphinx_compatibility", False)):
                 if build_main((str(self.local_conf.parent), target, *self._additional_args)) != 0:
                     raise SphinxError
 
-            if versions is not None:
-                shutil.copytree(target, self.output_dir / name, dirs_exist_ok=True)
-
     def prebuild(self) -> None:
         """Pre-build workflow.
 
-        When enabled, pre-build the selected branches in a temporary environment
-        and pass on the branches which build successfully with vanilla sphinx-build.
+        Method to pre-build the selected branches and tags in a temporary environment.
+        When enabled, it builds each version with vanilla ``sphinx-build`` and passes
+        on the versions that build successfully.
 
         The method carries out the transaction via the internal build method
         :meth:`~sphinx_versioned.build.VersionedDocs._build`.
@@ -215,35 +197,45 @@ class VersionedDocs:
             return
 
         self._versions_to_build = []
-        for tag in self._versions_to_pre_build:
-            log.info("pre-building: %s", tag.name)
+        for version in self._versions_to_pre_build:
+            log.info("Pre-building %s", version.name)
             try:
-                self._build(tag.name)
+                with TemporaryDirectory(suffix="sphinx_versioned") as target:
+                    self._build(version.name, target)
             except SphinxError:
-                log.critical("Pre-build failed for %s", tag.name)
+                log.critical("Pre-build failed for %s", version.name)
             else:
-                self._versions_to_build.append(tag)
+                self._versions_to_build.append(version)
 
     def build(self) -> None:
         """Build workflow.
 
-        Build the branch in a temporary directory with the modified
-        :class:`sphinx_versioned.lib.ConfigInject` and inject the versions flyout menu into the
-        footer or the sidebars.
+        Method to build each version in a temporary directory with
+        :class:`sphinx_versioned.lib.ConfigInject` and inject the versions flyout menu
+        into the footer or the sidebars.
 
         The method carries out the transaction via the internal build method
         :meth:`~sphinx_versioned.build.VersionedDocs._build`.
         """
+        if not self._versions_to_build:
+            log.error("No versions to build.")
+            raise SystemExit(1)
         self._built_version: list[Version] = []
-        versions = BuiltVersions(self._versions_to_build)
 
-        for tag in self._versions_to_build:
-            log.info("Building: %s", tag.name)
-
-            try:
-                self._build(tag.name, versions)
-            except SphinxError:
-                log.error("build failed for %s", tag.name)
-                raise SystemExit(-1)
-
-            self._built_version.append(tag)
+        for version in self._versions_to_build:
+            with TemporaryDirectory(suffix="sphinx_versioned") as target:
+                log.info("Building %s", version.name)
+                handlers = EventHandlers(
+                    current_version=version.name,
+                    versions=BuiltVersions(self._versions_to_build),
+                    reset_intersphinx_mapping=self.config.get("reset_intersphinx_mapping", False),
+                    floating_badge=self.config.get("floating_badge", False),
+                )
+                try:
+                    self._build(version.name, target, handlers)
+                except SphinxError:
+                    log.error("Build failed for %s", version.name)
+                    raise SystemExit(-1)
+                destination = self.output_dir / version.name
+                shutil.copytree(target, destination, dirs_exist_ok=True)
+                self._built_version.append(version)
