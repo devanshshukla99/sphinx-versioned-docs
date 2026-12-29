@@ -14,7 +14,6 @@ Requirements
     .. code-block:: markdown
 
         GitPython>=3.1.31
-        loguru>=0.7.0
         sphinx>=9.0.4
         typer>=0.25.1
         rich

@@ -56,7 +56,7 @@ How to use
     │ --floating-badge,--badge                               Turns the version selector menu into a floating badge.                                             │
     │ --quite                         --no-quite             Silent `sphinx`. Use `--no-quite` to get build output from `sphinx`. [default: quite]              │
     │ --verbose                 -v                           Passed directly to sphinx. Specify more than once for more logging in sphinx.                      │
-    │ --log                     -log                   TEXT  Provide logging level. Example --log debug, default=info [default: info]                           │
+    │ --log                     -log                   [debug|info|warning|error|critical]  Set the logging level. [default: info]                              │
     │ --force                                                Force branch selection. Use this option to build detached head/commits. [Default: False]           │
     │ --help                                                 Show this message and exit.                                                                        │
     ╰───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯

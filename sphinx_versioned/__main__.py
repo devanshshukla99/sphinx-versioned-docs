@@ -1,13 +1,24 @@
-import sys
+import logging
+from enum import StrEnum, auto
 
 import typer
-from loguru import logger as log
+from rich.console import Console
+from rich.logging import RichHandler
 
 from sphinx_versioned.build import VersionedDocs
 from sphinx_versioned.lib import mp_sphinx_compatibility, parse_branch_selection
 from sphinx_versioned.sphinx_ import EventHandlers
 
+log = logging.getLogger(__package__)
 app = typer.Typer(add_completion=False)
+
+
+class LogLevel(StrEnum):
+    DEBUG = auto()
+    INFO = auto()
+    WARNING = auto()
+    ERROR = auto()
+    CRITICAL = auto()
 
 
 @app.command(help="Create sphinx documentation with a version selector menu.")
@@ -69,8 +80,8 @@ def main(
         "-v",
         help="Passed directly to sphinx. Specify more than once for more logging in sphinx.",
     ),
-    loglevel: str = typer.Option(
-        "info", "-log", "--log", help="Provide logging level. Example --log debug, default=info"
+    loglevel: LogLevel = typer.Option(
+        LogLevel.INFO, "-log", "--log", case_sensitive=False, help="Set the logging level."
     ),
     force_branches: bool = typer.Option(
         False,
@@ -107,8 +118,8 @@ def main(
         Quite output from `sphinx`. Use `--no-quite` to get output from `sphinx`. [Default = `True`]
     verbose : :class:`bool`
         Passed directly to sphinx. Specify more than once for more logging in sphinx. [Default = `False`]
-    loglevel : :class:`str`
-        Provide logging level. Example `--log` debug, [Default='info']
+    loglevel : :class:`LogLevel`
+        Provide logging level, for example ``--log debug``. [Default = 'info']
     force_branches : :class:`str`
         Force branch selection. Use this option to build detached head/commits. [Default = `False`]
 
@@ -116,10 +127,12 @@ def main(
     -------
     :class:`sphinx_versioned.build.VersionedDocs`
     """
-    logger_format = "| <level>{level: <8}</level> | - <level>{message}</level>"
+    handler = RichHandler(console=Console(stderr=True), show_time=False, show_path=False, highlighter=None)
 
-    log.remove()
-    log.add(sys.stderr, format=logger_format, level=loglevel.upper())
+    log.setLevel(loglevel.name)
+    log.propagate = False
+    log.handlers.clear()
+    log.addHandler(handler)
 
     select_branches, exclude_branches = parse_branch_selection(branches)
 

@@ -82,8 +82,7 @@ These command line options must be specified when executing the ``sphinx-version
 
 .. option:: -log <level>, --log <level>
 
-    Provide logging level. Example `--log` debug, Default is ``info``.
-    Logging levels can be ``trace``, ``debug``, ``warn``, ``info``, etc.
+    Set the logging level to ``debug``, ``info`` (default), ``warning``, ``error``, or ``critical``.
 
 .. option:: --force
 
