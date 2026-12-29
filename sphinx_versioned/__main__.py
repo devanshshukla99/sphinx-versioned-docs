@@ -6,8 +6,7 @@ from rich.console import Console
 from rich.logging import RichHandler
 
 from sphinx_versioned.build import VersionedDocs
-from sphinx_versioned.lib import mp_sphinx_compatibility, parse_branch_selection
-from sphinx_versioned.sphinx_ import EventHandlers
+from sphinx_versioned.lib import parse_branch_selection
 
 log = logging.getLogger(__package__)
 app = typer.Typer(add_completion=False)
@@ -136,19 +135,16 @@ def main(
 
     select_branches, exclude_branches = parse_branch_selection(branches)
 
-    EventHandlers.RESET_INTERSPHINX_MAPPING = reset_intersphinx_mapping
-    EventHandlers.FLYOUT_FLOATING_BADGE = floating_badge
-
     if reset_intersphinx_mapping:
         log.warning("Forcing --no-prebuild")
         prebuild = False
 
-    if sphinx_compatibility:
-        mp_sphinx_compatibility()
-
     return VersionedDocs(
         {
             "chdir": chdir,
+            "sphinx_compatibility": sphinx_compatibility,
+            "reset_intersphinx_mapping": reset_intersphinx_mapping,
+            "floating_badge": floating_badge,
             "output_dir": output_dir,
             "git_root": git_root,
             "local_conf": local_conf,

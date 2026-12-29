@@ -2,8 +2,11 @@ from pathlib import Path
 
 import git
 import pytest
+from bs4 import BeautifulSoup
+from sphinx import application, config
 
 from sphinx_versioned.build import BuildConfig, VersionedDocs
+from sphinx_versioned.lib import ConfigInject
 from sphinx_versioned.versions import BuiltVersions, GitVersions
 
 Project = tuple[git.Repo, BuildConfig]
@@ -41,6 +44,10 @@ def project(tmp_path: Path) -> Project:
         "quite": True,
         "verbose": False,
     }
+
+
+def parse_html(path: Path) -> BeautifulSoup:
+    return BeautifulSoup(path.read_text(encoding="utf-8"), "html.parser")
 
 
 def test_version_links(project: Project, tmp_path: Path) -> None:
@@ -97,6 +104,57 @@ def test_build_reads_current_options(project: Project, monkeypatch: pytest.Monke
     monkeypatch.setattr("sphinx_versioned.build.build_main", build)
     docs.prebuild()
     assert calls == [("-vv",)]
+
+
+def test_config_injection() -> None:
+    extensions = ["sphinx.ext.autodoc"]
+    injected = ConfigInject(config={"extensions": extensions}, overrides={})
+    assert injected.extensions == ["sphinx.ext.autodoc", "sphinx_versioned.sphinx_"]
+    assert extensions == ["sphinx.ext.autodoc"]
+    configured = ConfigInject({"extensions": injected.extensions})
+    assert configured.extensions.count("sphinx_versioned.sphinx_") == 1
+
+
+def test_repeated_builds_restore_state(project: Project, tmp_path: Path) -> None:
+    repo, options = project
+    repo.git.checkout("release")
+
+    def sphinx_state() -> tuple[object, ...]:
+        return (
+            vars(application)["Config"],
+            config.Config,
+            getattr(application.Sphinx, "add_stylesheet", None),
+        )
+
+    original = sphinx_state()
+
+    def check_restored() -> None:
+        assert repo.active_branch.name == "release"
+        assert sphinx_state() == original
+        assert not hasattr(ConfigInject, "versioned_handlers")
+
+    with pytest.raises(SystemExit):
+        VersionedDocs(
+            {
+                **options,
+                "select_branches": ["main"],
+                "floating_badge": True,
+                "sphinx_compatibility": True,
+            }
+        )
+
+    check_restored()
+    page = tmp_path / "output" / "release" / "index.html"
+
+    badge_options: BuildConfig = {**options, "floating_badge": True}
+    for build_options, expect_badge in [(badge_options, True), (options, False)]:
+        VersionedDocs(build_options)
+
+        check_restored()
+
+        selector = parse_html(page).select_one(".rst-versions")
+        assert selector is not None
+        assert ("rst-badge" in selector.get_attribute_list("class")) == expect_badge
 
 
 def test_detached_prebuild_failure(project: Project, monkeypatch: pytest.MonkeyPatch) -> None:

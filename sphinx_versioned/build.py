@@ -1,8 +1,8 @@
 import fnmatch
 import logging
 import os
-from pathlib import Path
 import shutil
+from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import NotRequired, TypedDict
 
@@ -11,8 +11,7 @@ from rich.text import Text
 from sphinx.cmd.build import build_main
 from sphinx.errors import SphinxError
 
-from sphinx import application, config as sphinx_config
-from sphinx_versioned.lib import ConfigInject
+from sphinx_versioned.lib import sphinx_environment
 from sphinx_versioned.sphinx_ import EventHandlers
 from sphinx_versioned.versions import BuiltVersions, GitVersions, PseudoBranch, Version
 
@@ -110,19 +109,11 @@ class VersionedDocs:
             log.error("No versions to build.")
             raise SystemExit(1)
 
-        # Adds our extension to the sphinx-config
-        application.Config = ConfigInject
-        # Sphinx >= 9.0 creates the config object inside `sphinx.config`
-        sphinx_config.Config = ConfigInject
-
         self.build()
-
-        # Adds a top-level `index.html` in `output_dir` which redirects to `output_dir`/`main-branch`/index.html
         self._generate_top_level_index()
 
         names = ", ".join(version.name for version in self._built_version)
         rich_print(Text(f"Successfully built {names}", style="bright_green"))
-        return
 
     @property
     def prebuild_branches(self) -> bool:
@@ -194,10 +185,18 @@ class VersionedDocs:
             self.versions.checked_out(name),
             TemporaryDirectory(suffix="sphinx_versioned") as target,
         ):
-            EventHandlers.CURRENT_VERSION = name
-            EventHandlers.VERSIONS = versions
-            if build_main((str(self.local_conf.parent), target, *self._additional_args)) != 0:
-                raise SphinxError
+            handlers = None
+            if versions is not None:
+                handlers = EventHandlers(
+                    current_version=name,
+                    versions=versions,
+                    reset_intersphinx_mapping=self.config.get("reset_intersphinx_mapping", False),
+                    floating_badge=self.config.get("floating_badge", False),
+                )
+
+            with sphinx_environment(handlers, self.config.get("sphinx_compatibility", False)):
+                if build_main((str(self.local_conf.parent), target, *self._additional_args)) != 0:
+                    raise SphinxError
 
             if versions is not None:
                 shutil.copytree(target, self.output_dir / name, dirs_exist_ok=True)
@@ -237,11 +236,12 @@ class VersionedDocs:
         """
         self._built_version: list[Version] = []
         versions = BuiltVersions(self._versions_to_build)
+
         for tag in self._versions_to_build:
             log.info("Building: %s", tag.name)
+
             try:
                 self._build(tag.name, versions)
-
             except SphinxError:
                 log.error("build failed for %s", tag.name)
                 raise SystemExit(-1)
