@@ -1,0 +1,77 @@
+from pathlib import Path
+
+import git
+import pytest
+
+from sphinx_versioned.build import BuildConfig, VersionedDocs
+
+Project = tuple[git.Repo, BuildConfig]
+
+
+@pytest.fixture
+def project(tmp_path: Path) -> Project:
+    repo = git.Repo.init(tmp_path, initial_branch="main")
+
+    docs = tmp_path / "docs"
+    docs.mkdir()
+
+    (docs / "conf.py").write_text("project = 'Example'\nhtml_theme = 'alabaster'\n")
+    (docs / "index.rst").write_text("Example\n=======\n")
+
+    repo.index.add(["docs/conf.py", "docs/index.rst"])
+    repo.index.commit("Initial docs")
+    repo.create_head("release")
+
+    (docs / "conf.py").write_text("raise RuntimeError('broken docs')\n")
+
+    repo.index.add(["docs/conf.py"])
+    repo.index.commit("Broken config")
+
+    return repo, {
+        "git_root": tmp_path,
+        "local_conf": docs / "conf.py",
+        "output_dir": tmp_path / "output",
+        "chdir": None,
+        "main_branch": "release",
+        "select_branches": ["release"],
+        "exclude_branches": [],
+        "prebuild_branches": False,
+        "force_branches": False,
+        "quite": True,
+        "verbose": False,
+    }
+
+
+def test_debug_build_config(project: Project, tmp_path: Path) -> None:
+    _, options = project
+    options.pop("main_branch")
+    options.pop("chdir")
+    options["local_conf"] = str(tmp_path / "docs")
+    options["output_dir"] = str(options["output_dir"])
+    options["verbose"] = True
+
+    docs = VersionedDocs(options, debug=True)
+
+    assert docs.main_branch == "main"
+    assert docs.prebuild_branches is False
+    assert docs.local_conf == tmp_path / "docs" / "conf.py"
+    assert docs.output_dir == tmp_path / "output"
+    assert docs._additional_args == ("-Q", "-vv")
+    assert not any(docs.output_dir.iterdir())
+
+
+def test_build_reads_current_options(project: Project, monkeypatch: pytest.MonkeyPatch) -> None:
+    _, options = project
+    docs = VersionedDocs(options, debug=True)
+    docs.config["prebuild_branches"] = True
+    docs.config["quite"] = False
+    docs.config["verbose"] = True
+    calls: list[tuple[str, ...]] = []
+
+    def build(argv: tuple[str, ...]) -> int:
+        calls.append(argv[2:])
+        return 0
+
+    monkeypatch.setattr("sphinx_versioned.build.build_main", build)
+    docs.prebuild()
+    assert calls == [("-vv",)]

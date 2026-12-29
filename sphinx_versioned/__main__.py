@@ -78,7 +78,7 @@ def main(
         False,
         "--verbose",
         "-v",
-        help="Passed directly to sphinx. Specify more than once for more logging in sphinx.",
+        help="Pass -vv to Sphinx for verbose output.",
     ),
     loglevel: LogLevel = typer.Option(
         LogLevel.INFO, "-log", "--log", case_sensitive=False, help="Set the logging level."
@@ -117,7 +117,7 @@ def main(
     quite : :class:`bool`
         Quite output from `sphinx`. Use `--no-quite` to get output from `sphinx`. [Default = `True`]
     verbose : :class:`bool`
-        Passed directly to sphinx. Specify more than once for more logging in sphinx. [Default = `False`]
+        Pass -vv to Sphinx for verbose output. [Default = `False`]
     loglevel : :class:`LogLevel`
         Provide logging level, for example ``--log debug``. [Default = 'info']
     force_branches : :class:`str`
