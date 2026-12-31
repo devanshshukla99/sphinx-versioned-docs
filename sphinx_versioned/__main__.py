@@ -1,12 +1,11 @@
-import re
 import sys
-import typer
 
+import typer
 from loguru import logger as log
 
 from sphinx_versioned.build import VersionedDocs
-from sphinx_versioned.sphinx_ import EventHandlers
 from sphinx_versioned.lib import mp_sphinx_compatibility, parse_branch_selection
+from sphinx_versioned.sphinx_ import EventHandlers
 
 app = typer.Typer(add_completion=False)
 
@@ -78,7 +77,7 @@ def main(
         "--force",
         help="Force branch selection. Use this option to build detached head/commits. [Default: False]",
     ),
-) -> None:
+) -> VersionedDocs:
     """
     Typer application for initializing the ``sphinx-versioned`` build.
 

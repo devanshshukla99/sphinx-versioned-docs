@@ -1,15 +1,14 @@
 """Common objects used throughout the project."""
 
+import atexit
+import functools
 import os
 import re
-import atexit
 import shutil
-import weakref
 import tempfile
-import functools
+import weakref
 
 from loguru import logger as log
-
 from sphinx import application
 from sphinx.config import Config as SphinxConfig
 
@@ -18,10 +17,8 @@ class ConfigInject(SphinxConfig):
     """Inject this extension into `self.extensions`. Append after user's extensions."""
 
     def __init__(self, *args):
-        super(ConfigInject, self).__init__(*args)
+        super().__init__(*args)
         self.extensions.append("sphinx_versioned.sphinx_")
-
-    pass
 
 
 class HandledError(Exception):
@@ -29,16 +26,14 @@ class HandledError(Exception):
 
     def __init__(self):
         """Constructor."""
-        super(HandledError, self).__init__(None)
+        super().__init__(None)
 
     def show(self, **_):
         """Error messages should be logged before raising this exception."""
         log.critical("Failure.")
 
-    pass
 
-
-class TempDir(object):
+class TempDir:
     """Similar to TemporaryDirectory in Python 3.x but with tuned weakref implementation.
 
     Parameters
@@ -68,7 +63,6 @@ class TempDir(object):
     def __exit__(self, *_):
         """Cleanup when exiting context."""
         self.cleanup()
-        pass
 
     def cleanup(self):
         """Recursively delete directory."""
@@ -77,9 +71,7 @@ class TempDir(object):
             onerror=lambda *a: os.chmod(a[1], __import__("stat").S_IWRITE) or os.unlink(a[1]),
         )
         if os.path.exists(self.name):
-            raise IOError(17, "File exists: '{}'".format(self.name))
-
-    pass
+            raise OSError(17, f"File exists: '{self.name}'")
 
 
 def mp_sphinx_compatibility() -> bool:
@@ -88,12 +80,12 @@ def mp_sphinx_compatibility() -> bool:
     to add compatibility for versions using older sphinx
     """
     log.info("Monkeypatching older sphinx app.add_stylesheet -> app.add_css_file")
-    application.Sphinx.add_stylesheet = application.Sphinx.add_css_file
+    application.Sphinx.add_stylesheet = application.Sphinx.add_css_file  # type: ignore[attr-defined]
 
     return True
 
 
-def parse_branch_selection(branches: str) -> tuple:
+def parse_branch_selection(branches: str) -> tuple[list[str] | None, list[str] | None]:
     """
     Parse the CLI-argument string to either select the branch/tag or exclude it.
 
@@ -111,8 +103,8 @@ def parse_branch_selection(branches: str) -> tuple:
     if not branches:
         return (None, None)
 
-    select_branches = []
-    exclude_branches = []
+    select_branches: list[str] = []
+    exclude_branches: list[str] = []
     for x in re.split(r"\s|,|\|", branches):
         if not x:
             continue

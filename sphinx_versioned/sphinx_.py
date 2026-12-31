@@ -1,17 +1,19 @@
 """Interface with Sphinx."""
 
 import os
+from typing import ClassVar
 
 from loguru import logger as log
-from sphinx.util.fileutil import copy_asset_file
 from sphinx.jinja2glue import SphinxFileSystemLoader
+from sphinx.util.fileutil import copy_asset_file
 
 from sphinx_versioned._version import __version__
+from sphinx_versioned.versions import BuiltVersions
 
 STATIC_DIR = os.path.join(os.path.dirname(__file__), "_static")
 
 
-class EventHandlers(object):
+class EventHandlers:
     """Holds Sphinx event handlers as static or class methods.
 
     Parameters
@@ -28,13 +30,13 @@ class EventHandlers(object):
         Turns the version selector menu into a floating badge.
     """
 
-    CURRENT_VERSION: str = None
-    VERSIONS = None
-    ASSETS_TO_COPY: set = set()
+    CURRENT_VERSION: str | None = None
+    VERSIONS: ClassVar[BuiltVersions | None] = None
+    ASSETS_TO_COPY: ClassVar[set[str]] = set()
     RESET_INTERSPHINX_MAPPING: bool = False
     FLYOUT_FLOATING_BADGE: bool = False
     # Themes which do not require the additional `_rtd_versions.js` script file.
-    _FLYOUT_NOSCRIPT_THEMES: list = [
+    _FLYOUT_NOSCRIPT_THEMES: ClassVar[list[str]] = [
         "sphinx_rtd_theme",
     ]
 
@@ -68,7 +70,6 @@ class EventHandlers(object):
             cls.ASSETS_TO_COPY.add("_rtd_versions.js")
             cls.ASSETS_TO_COPY.add("badge_only.css")
             cls.ASSETS_TO_COPY.add("fontawesome-webfont.woff")
-        return
 
     @classmethod
     def builder_finished_tasks(cls, app, exc) -> None:
@@ -96,7 +97,6 @@ class EventHandlers(object):
 
             # Reset Assets to copy
             cls.ASSETS_TO_COPY.clear()
-        return
 
     @classmethod
     def html_page_context(cls, app, pagename, templatename, context, doctree) -> None:
@@ -131,7 +131,6 @@ class EventHandlers(object):
         # Relative path to master_doc
         relpath = (pagename.count("/")) * "../"
         context["relpath"] = relpath
-        return
 
 
 def setup(app) -> dict:
@@ -157,4 +156,4 @@ def setup(app) -> dict:
     app.connect("builder-inited", EventHandlers.builder_inited)
     app.connect("html-page-context", EventHandlers.html_page_context)
     app.connect("build-finished", EventHandlers.builder_finished_tasks)
-    return dict(version=__version__)
+    return {"version": __version__}

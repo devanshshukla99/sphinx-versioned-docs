@@ -2,9 +2,11 @@ import os
 
 os.environ["GIT_PYTHON_REFRESH"] = "quiet"
 
-import git
 import pathlib
+import sys
 from abc import ABC
+
+import git
 from loguru import logger as log
 
 
@@ -19,16 +21,17 @@ class PseudoBranch:
 
     def __init__(self, name: str) -> None:
         self.name = name
-        return
 
     def __repr__(self) -> str:
         return self.name
 
-    pass
-
 
 class _BranchTag(ABC):
     """Abstract base class for getting relative paths of branches and tags as properties."""
+
+    build_directory: pathlib.Path
+    _branches: dict[str, pathlib.Path]
+    _tags: dict[str, pathlib.Path]
 
     @property
     def branches(self) -> dict:
@@ -55,8 +58,6 @@ class _BranchTag(ABC):
             x: "../" + str(y.relative_to(self.build_directory) / "index.html") for x, y in self._tags.items()
         }
 
-    pass
-
 
 class GitVersions(_BranchTag):
     """Handles git branches and tags. Builds upon the abstract base class :class:`sphinx_versioned.versions._BranchTag`.
@@ -74,7 +75,7 @@ class GitVersions(_BranchTag):
         Use this option to build docs for detached head/commits.
     """
 
-    def __init__(self, git_root: str, build_directory: str, force_branches: bool) -> None:
+    def __init__(self, git_root: str, build_directory: str | pathlib.Path, force_branches: bool) -> None:
         self.git_root = git_root
         self.build_directory = pathlib.Path(build_directory)
         self.force_branches = force_branches
@@ -90,11 +91,10 @@ class GitVersions(_BranchTag):
             self.repo = git.Repo(os.getcwd())
             if self.repo.bare:
                 log.error("The git repository is bare. Add some commits then try again!")
-                exit(-1)
+                sys.exit(-1)
         log.success("latched into the git repo")
 
         self._parse_branches()
-        return
 
     def _parse_branches(self) -> bool:
         """Parse branches and tags into separate variables.
@@ -111,7 +111,7 @@ class GitVersions(_BranchTag):
         self._raw_tags = self.repo.tags
         self._branches = {x.name: self.build_directory / x.name for x in self._raw_branches}
         self._tags = {x.name: self.build_directory / x.name for x in self._raw_tags}
-        self.all_versions = [*self._raw_tags, *self._raw_branches]
+        self.all_versions: list[git.Reference | PseudoBranch] = [*self._raw_tags, *self._raw_branches]
 
         # check if if the current git status is detached, if yes, and if `--force` is supplied -> append:
         if self.repo.head.is_detached:
@@ -136,7 +136,7 @@ class GitVersions(_BranchTag):
         return self.repo.git.checkout(name, *args, **kwargs)
 
     @property
-    def active_branch(self, *args, **kwargs):
+    def active_branch(self):
         """Property to get the currently active branch."""
         if self._active_branch:
             return self._active_branch
@@ -146,8 +146,6 @@ class GitVersions(_BranchTag):
             return PseudoBranch(self.repo.head.object.hexsha)
 
         return self.repo.active_branch
-
-    pass
 
 
 class BuiltVersions(_BranchTag):
@@ -161,7 +159,7 @@ class BuiltVersions(_BranchTag):
         Path of the build directory.
     """
 
-    def __init__(self, versions: list, build_directory: str) -> None:
+    def __init__(self, versions: list, build_directory: str | pathlib.Path) -> None:
         self._versions = versions
         self.build_directory = pathlib.Path(build_directory)
 
@@ -169,7 +167,6 @@ class BuiltVersions(_BranchTag):
             self.build_directory.mkdir(parents=True, exist_ok=True)
 
         self._parse()
-        return
 
     def _parse(self) -> bool:
         """Parse raw branches/tags in :class:`~sphinx_versioned.versions.GitVersions` instance into separate variables."""
@@ -185,5 +182,3 @@ class BuiltVersions(_BranchTag):
         self._branches = {x.name: self.build_directory / x.name for x in self._raw_branches}
         self._tags = {x.name: self.build_directory / x.name for x in self._raw_tags}
         return True
-
-    pass

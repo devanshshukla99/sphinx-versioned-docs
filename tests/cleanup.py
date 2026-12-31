@@ -1,16 +1,16 @@
 import os
 import shutil
-import pathlib
+from pathlib import Path
 
 
-def main(path):
+def main(path: str):
     """
     Method to cleanup `.git` and `docs` directory for setting up testing infrastructure.
 
     path : `str`
         CWD.
     """
-    path = pathlib.Path(path)
+    path: Path = Path(path)
 
     if (path / ".git").exists():
         shutil.rmtree(path / ".git")

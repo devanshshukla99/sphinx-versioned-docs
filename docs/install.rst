@@ -51,7 +51,7 @@ Requirements
 3. Installing from source
 --------------------------
 
-    This method typically installs that lastest developer version of the package, however, it be used to install stable branches too.
+    This method typically installs the latest developer version of the package, however, it can be used to install stable branches too.
 
     To install the latest developer version:
 
