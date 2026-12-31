@@ -42,7 +42,7 @@ jobs:
       - uses: astral-sh/setup-uv@v10.4.2
       - run: uvx --with pip --with setuptools tox -e ${{ matrix.toxenv }}
 
-  codestyle:
+  pre-commit:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -50,7 +50,7 @@ jobs:
         with:
           python-version: "3.11"
       - uses: astral-sh/setup-uv@v10.4.2
-      - run: uvx --with pip --with setuptools tox -e codestyle
+      - run: uvx pre-commit run --all-files --show-diff-on-failure
 
   os-build:
     runs-on: ${{ matrix.os }}
