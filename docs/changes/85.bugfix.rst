@@ -1,6 +1,0 @@
-The version selector and redirect handle nested names and special characters such as ``feature/#123``.
-The builder rejects conflicting or unsafe output paths, including nested versions and symlinks.
-Git checkouts protect ignored files and restore the original branch or detached HEAD even after a failed build or hook.
-Tags and forced revisions such as ``@{-1}`` resolve before the first checkout.
-Relative paths respect ``--chdir``, and prebuilds skip revisions missing that directory.
-Editable installations retain the selector when building older revisions of this project.
