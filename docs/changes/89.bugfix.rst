@@ -1,0 +1,3 @@
+Builds now resolve relative repository, config, and output paths against ``--chdir`` and run Sphinx from that directory.
+
+Builds restore the original branch or detached HEAD after checkout failures and protect ignored files during checkouts.
