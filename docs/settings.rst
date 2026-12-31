@@ -57,8 +57,9 @@ These command line options must be specified when executing the ``sphinx-version
 
 .. option:: -b <branch names>, --branch <branch names>
 
-    Build documentation for selected branches and tags.
-    The branch/tag names can be separated by ``,`` or ``|`` and supports regex.
+    Select branches and tags by name or shell-style pattern. Separate patterns with
+    commas, spaces or ``|``. Prefix a pattern with ``-`` to exclude matching versions.
+    Exclusions apply last. With only exclusions, the builder starts with all branches and tags.
 
     Example: ``sphinx-versioned --branch="main, v1.0, v2.0"``
 
@@ -78,12 +79,11 @@ These command line options must be specified when executing the ``sphinx-version
 
 .. option:: -v, --verbose
 
-    Passed directly to sphinx. Specify more than once for more logging in sphinx. Default is `False`.
+    Pass ``-vv`` directly to Sphinx for verbose output. Default is `False`.
 
 .. option:: -log <level>, --log <level>
 
-    Provide logging level. Example `--log` debug, Default is ``info``.
-    Logging levels can be ``trace``, ``debug``, ``warn``, ``info``, etc.
+    Set the logging level to ``debug``, ``info`` (default), ``warning``, ``error``, or ``critical``.
 
 .. option:: --force
 

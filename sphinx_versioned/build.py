@@ -1,156 +1,150 @@
 import fnmatch
+import logging
 import os
-import pathlib
 import shutil
-import sys
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from typing import NotRequired, TypedDict
 
-from git import Reference
-from loguru import logger as log
-from sphinx import application
-from sphinx import config as sphinx_config
+from rich import print as rich_print
+from rich.text import Text
 from sphinx.cmd.build import build_main
 from sphinx.errors import SphinxError
 
-from sphinx_versioned.lib import ConfigInject, TempDir
+from sphinx_versioned.lib import sphinx_environment
 from sphinx_versioned.sphinx_ import EventHandlers
-from sphinx_versioned.versions import BuiltVersions, GitVersions, PseudoBranch
+from sphinx_versioned.versions import BuiltVersions, GitVersions, PseudoBranch, Version
 
-Version = Reference | PseudoBranch
+log = logging.getLogger(__name__)
+
+
+class BuildConfig(TypedDict):
+    """Options accepted by :class:`~sphinx_versioned.build.VersionedDocs`."""
+
+    git_root: str | Path | None
+    output_dir: str | Path
+    local_conf: str | Path
+    force_branches: bool
+    quite: bool
+    verbose: bool
+    chdir: NotRequired[str | Path | None]
+    main_branch: NotRequired[str | None]
+    select_branches: NotRequired[list[str] | None]
+    exclude_branches: NotRequired[list[str] | None]
+    prebuild_branches: NotRequired[bool]
+    reset_intersphinx_mapping: NotRequired[bool]
+    sphinx_compatibility: NotRequired[bool]
+    floating_badge: NotRequired[bool]
+
+
+def select_versions(
+    versions: list[Version],
+    include: list[str] | None = None,
+    exclude: list[str] | None = None,
+    force: bool = False,
+) -> list[Version]:
+    """Select unique versions matching the supplied patterns."""
+
+    available = {version.name: version for version in versions}
+    selected = {} if include else available.copy()
+    for pattern in include or ():
+        matches = fnmatch.filter(available, pattern)
+        if matches:
+            selected.update((name, available[name]) for name in matches)
+        elif force:
+            log.warning("Forcing build for branch `%s`", pattern)
+            selected[pattern] = PseudoBranch(pattern)
+        else:
+            log.error("Branch not found: `%s`; use --force to force the build", pattern)
+
+    for pattern in exclude or ():
+        for name in fnmatch.filter(selected, pattern):
+            del selected[name]
+
+    return list(selected.values())
 
 
 class VersionedDocs:
     """Handles main build workflow.
 
-    Chronologically, the :meth:`~sphinx_versioned.__init__` first parses the config
-    (input parameters via a :class:`dict`) and then handles various paths, like current
-    workding directory, source directory and output directory.
+    The constructor first reads the config (input parameters via a :class:`dict`)
+    and then handles various paths, like the current working directory,
+    source directory and output directory.
     Further, it selects the branches to pre-build/build then finally generates the
     top-level ``index.html`` file.
 
     Parameters
     ----------
     config : :class:`dict`
+        Build options described by :class:`~sphinx_versioned.build.BuildConfig`.
+    debug : :class:`bool`
+        Stop after branch selection when ``True``.
     """
 
-    # Populated from the CLI options by _parse_config.
-    chdir: str
-    git_root: str
-    output_dir: pathlib.Path
-    local_conf: pathlib.Path
-    main_branch: str | None
-    select_branches: list[str] | None
-    exclude_branches: list[str] | None
-    force_branches: bool
-    prebuild_branches: bool
-    quite: bool
-    verbose: bool
-
-    def __init__(self, config: dict, debug: bool = False) -> None:
+    def __init__(self, config: BuildConfig, debug: bool = False) -> None:
         self.config = config
-        self._parse_config(config)
+        self.chdir = config.get("chdir") or os.getcwd()
+        self.output_dir = Path(config["output_dir"])
+        self.local_conf = Path(config["local_conf"])
         self._handle_paths()
 
-        self._versions_to_pre_build: list[Version] = []
+        self._versions_to_pre_build = select_versions(
+            self.versions.all_versions,
+            config.get("select_branches"),
+            config.get("exclude_branches"),
+            self.force_branches,
+        )
         self._versions_to_build: list[Version] = []
+        log.info("selected branches: %s", [x.name for x in self._versions_to_pre_build])
 
-        # Get all versions and make a lookup table
-        self._all_branches = self.versions.all_versions
-        self._lookup_branch = {x.name: x for x in self._all_branches}
-
-        self._select_exclude_branches()
-
-        # if `--force` is supplied with no `--main-branch`, make the `_active_branch` as the `main_branch`
-        if not self.main_branch:
-            if self.force_branches:
-                self.main_branch = self.versions.active_branch.name
-            else:
-                self.main_branch = "main"
+        self.main_branch = config.get("main_branch") or (
+            self.versions.active_branch.name if self.force_branches else "main"
+        )
 
         if debug:
             return
 
         self.prebuild()
-
-        # Adds our extension to the sphinx-config
-        application.Config = ConfigInject  # type: ignore[misc]
-        # Sphinx >= 9.0 creates the config object inside `sphinx.config`
-        sphinx_config.Config = ConfigInject  # type: ignore[misc]
+        if not self._versions_to_build:
+            log.error("No versions to build.")
+            raise SystemExit(1)
 
         self.build()
-
-        # Adds a top-level `index.html` in `output_dir` which redirects to `output_dir`/`main-branch`/index.html
         self._generate_top_level_index()
 
-        print(f"\n\033[92m Successfully built {', '.join([x.name for x in self._built_version])} \033[0m")
-        return
+        names = ", ".join(version.name for version in self._built_version)
+        rich_print(Text(f"Successfully built {names}", style="bright_green"))
 
-    def _parse_config(self, config: dict) -> bool:
-        for varname, value in config.items():
-            setattr(self, varname, value)
+    @property
+    def prebuild_branches(self) -> bool:
+        return self.config.get("prebuild_branches", True)
 
-        self._additional_args: tuple[str, ...] = ()
-        self._additional_args += ("-Q",) if self.quite else ()
-        self._additional_args += ("-vv",) if self.verbose else ()
-        return True
+    @property
+    def force_branches(self) -> bool:
+        return self.config["force_branches"]
+
+    @property
+    def _additional_args(self) -> tuple[str, ...]:
+        args = ("-Q",) if self.config["quite"] else ()
+        return (*args, "-vv") if self.config["verbose"] else args
 
     def _handle_paths(self) -> None:
         """Method to handle cwd and path for local config, as well as, configure
         :class:`~sphinx_versioned.versions.GitVersions` and the output directory.
         """
-        self.chdir = self.chdir if self.chdir else os.getcwd()
-        log.debug(f"Working directory {self.chdir}")
+        log.debug("Working directory %s", self.chdir)
 
-        self.versions = GitVersions(self.git_root, self.output_dir, self.force_branches)
-        self.output_dir = pathlib.Path(self.output_dir)
-        self.local_conf = pathlib.Path(self.local_conf)
+        self.versions = GitVersions(self.config["git_root"], self.force_branches)
+        self.output_dir.mkdir(parents=True, exist_ok=True)
 
         if self.local_conf.name != "conf.py":
             self.local_conf = self.local_conf / "conf.py"
 
         if not self.local_conf.exists():
-            log.error(f"conf.py does not exist at {self.local_conf}")
+            log.error("conf.py does not exist at %s", self.local_conf)
             raise FileNotFoundError(f"conf.py not found at {self.local_conf.parent}")
 
-        log.success("located conf.py")
-
-    def _select_branches(self) -> None:
-        if not self.select_branches:
-            self._versions_to_pre_build = self._all_branches
-            return
-
-        for tag in self.select_branches:
-            filtered_tags = fnmatch.filter(self._lookup_branch.keys(), tag)
-            if filtered_tags:
-                self._versions_to_pre_build.extend([self._lookup_branch[x] for x in filtered_tags])
-            elif self.force_branches:
-                log.warning(f"Forcing build for branch `{tag}`, be careful, it may or may not exist!")
-                self._versions_to_pre_build.append(PseudoBranch(tag))
-            else:
-                log.critical(f"Branch not found/selected: `{tag}`, use `--force` to force the build")
-
-        return
-
-    def _exclude_branches(self) -> None:
-        if not self.exclude_branches:
-            return
-
-        _names_versions_to_pre_build = [x.name for x in self._versions_to_pre_build]
-        for tag in self.exclude_branches:
-            filtered_tags = fnmatch.filter(_names_versions_to_pre_build, tag)
-            for x in filtered_tags:
-                self._versions_to_pre_build.remove(self._lookup_branch[x])
-
-        return
-
-    def _select_exclude_branches(self) -> None:
-        log.debug(f"Instructions to select: `{self.select_branches}`")
-        log.debug(f"Instructions to exclude: `{self.exclude_branches}`")
-        self._versions_to_pre_build = []
-
-        self._select_branches()
-        self._exclude_branches()
-
-        log.info(f"selected branches: `{[x.name for x in self._versions_to_pre_build]}`")
+        log.info("located conf.py")
 
     def _generate_top_level_index(self) -> None:
         """Generate a top-level ``index.html`` which redirects to the main-branch version specified
@@ -163,7 +157,7 @@ class VersionedDocs:
             )
             return
 
-        log.success(f"main branch: `{self.main_branch}`; generating top-level `index.html`")
+        log.info("main branch: `%s`; generating top-level `index.html`", self.main_branch)
         with open(self.output_dir / "index.html", "w") as findex:
             findex.write(f"""
                 <!DOCTYPE html>
@@ -175,106 +169,81 @@ class VersionedDocs:
             """)
         return
 
-    def _build(self, tag, _prebuild: bool = False) -> bool:
-        """Internal build method which actually carries out the pre-build/build transactions
-        inside a temporary directory then copy the asset files to the output directory
+    def _build(self, name: str, versions: BuiltVersions | None = None) -> None:
+        """Internal build method which carries out the pre-build or build
+        inside a temporary directory, then copies the files to the output directory
         if it's not a pre-build.
 
         Parameters
         ----------
-        tag : :class:`git.Branch` or :class:`git.Tag`
-            Branch/tag to build.
-        _prebuild : :class:`bool`
-            Variable to perform/skip pre-builds for selected/all versions.
-
-        Returns
-        -------
-        :class:`bool`
+        name : :class:`str`
+            Branch, tag or commit to build.
+        versions : :class:`sphinx_versioned.versions.BuiltVersions` or None
+            Versions to link in the flyout menu. Omit for a pre-build.
         """
-        # Checkout tag/branch
-        self.versions.checkout(tag)
-        EventHandlers.CURRENT_VERSION = tag
+        with (
+            self.versions.checked_out(name),
+            TemporaryDirectory(suffix="sphinx_versioned") as target,
+        ):
+            handlers = None
+            if versions is not None:
+                handlers = EventHandlers(
+                    current_version=name,
+                    versions=versions,
+                    reset_intersphinx_mapping=self.config.get("reset_intersphinx_mapping", False),
+                    floating_badge=self.config.get("floating_badge", False),
+                )
 
-        with TempDir() as temp_dir:
-            log.debug(f"Checking out the tag in temporary directory: {temp_dir}")
-            source = str(self.local_conf.parent)
-            target = temp_dir
-            argv: tuple[str, ...] = (source, target)
-            argv += self._additional_args
-            result = build_main(argv)
-            if result != 0:
-                raise SphinxError
+            with sphinx_environment(handlers, self.config.get("sphinx_compatibility", False)):
+                if build_main((str(self.local_conf.parent), target, *self._additional_args)) != 0:
+                    raise SphinxError
 
-            if _prebuild:
-                log.success(f"pre-build succeeded for {tag} :)")
-                return True
-
-            output_with_tag = self.output_dir / tag
-            if not output_with_tag.exists():
-                output_with_tag.mkdir(parents=True, exist_ok=True)
-
-            shutil.copytree(temp_dir, output_with_tag, False, None, dirs_exist_ok=True)
-            log.success(f"build succeeded for {tag} ;)")
-            return True
+            if versions is not None:
+                shutil.copytree(target, self.output_dir / name, dirs_exist_ok=True)
 
     def prebuild(self) -> None:
         """Pre-build workflow.
 
-        Method to pre-build the selected/all branches in a temporary environment. Essentially, it builds
-        the various selected/all branches with the vanilla sphinx-build method and pass-on the branches
-        which ends up successful in vanilla sphinx-build.
+        When enabled, pre-build the selected branches in a temporary environment
+        and pass on the branches which build successfully with vanilla sphinx-build.
 
         The method carries out the transaction via the internal build method
         :meth:`~sphinx_versioned.build.VersionedDocs._build`.
         """
         if not self.prebuild_branches:
-            log.info("No pre-builing...")
             self._versions_to_build = self._versions_to_pre_build
             return
 
-        log.debug("Pre-building...")
-
-        # get active branch
-        self._active_branch = self.versions.active_branch
-
+        self._versions_to_build = []
         for tag in self._versions_to_pre_build:
-            log.info(f"pre-building: {tag}")
+            log.info("pre-building: %s", tag.name)
             try:
-                self._build(tag, _prebuild=True)
-                self._versions_to_build.append(tag)
+                self._build(tag.name)
             except SphinxError:
-                log.critical(f"Pre-build failed for {tag}")
-            finally:
-                # restore to active branch
-                self.versions.checkout(self._active_branch.name)
-
-        log.success(f"Prebuilding successful for {', '.join([x.name for x in self._versions_to_build])}")
-        return
+                log.critical("Pre-build failed for %s", tag.name)
+            else:
+                self._versions_to_build.append(tag)
 
     def build(self) -> None:
         """Build workflow.
 
-        Method to build the branch in a temporary directory with the modified
-        :class:`sphinx_versioned.lib.ConfigInject` and injectes the versions flyout menu to the
+        Build the branch in a temporary directory with the modified
+        :class:`sphinx_versioned.lib.ConfigInject` and inject the versions flyout menu into the
         footer or the sidebars.
 
         The method carries out the transaction via the internal build method
         :meth:`~sphinx_versioned.build.VersionedDocs._build`.
         """
-        # get active branch
-        self._active_branch = self.versions.active_branch
-
         self._built_version: list[Version] = []
-        EventHandlers.VERSIONS = BuiltVersions(self._versions_to_build, self.versions.build_directory)
+        versions = BuiltVersions(self._versions_to_build)
 
         for tag in self._versions_to_build:
-            log.info(f"Building: {tag}")
+            log.info("Building: %s", tag.name)
+
             try:
-                self._build(tag.name)
-                self._built_version.append(tag)
+                self._build(tag.name, versions)
             except SphinxError:
-                log.error(f"build failed for {tag}")
-                sys.exit(-1)
-            finally:
-                # restore to active branch
-                self.versions.checkout(self._active_branch)
+                log.error("build failed for %s", tag.name)
+                raise SystemExit(-1)
+
+            self._built_version.append(tag)

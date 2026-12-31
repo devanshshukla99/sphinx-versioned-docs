@@ -1,15 +1,19 @@
+import logging
 import os
 
 os.environ["GIT_PYTHON_REFRESH"] = "quiet"
 
-import pathlib
-import sys
-from abc import ABC
+from collections.abc import Generator
+from contextlib import contextmanager
+from dataclasses import dataclass
+from pathlib import Path
 
 import git
-from loguru import logger as log
+
+log = logging.getLogger(__name__)
 
 
+@dataclass(repr=False, eq=False)
 class PseudoBranch:
     """Class to generate a branch/pseudo-branch for git detached head/commit.
 
@@ -19,111 +23,64 @@ class PseudoBranch:
         Branch/pseudo-branch name.
     """
 
-    def __init__(self, name: str) -> None:
-        self.name = name
+    name: str
 
     def __repr__(self) -> str:
         return self.name
 
 
-class _BranchTag(ABC):
-    """Abstract base class for getting relative paths of branches and tags as properties."""
-
-    build_directory: pathlib.Path
-    _branches: dict[str, pathlib.Path]
-    _tags: dict[str, pathlib.Path]
-
-    @property
-    def branches(self) -> dict:
-        """Get the branches and its ``index.html`` location.
-
-        Returns
-        -------
-        :class:`dict`
-        """
-        return {
-            x: "../" + str(y.relative_to(self.build_directory) / "index.html")
-            for x, y in self._branches.items()
-        }
-
-    @property
-    def tags(self) -> dict:
-        """Get the tags and its ``index.html`` location.
-
-        Returns
-        -------
-        :class:`dict`
-        """
-        return {
-            x: "../" + str(y.relative_to(self.build_directory) / "index.html") for x, y in self._tags.items()
-        }
+Version = git.Reference | PseudoBranch
 
 
-class GitVersions(_BranchTag):
-    """Handles git branches and tags. Builds upon the abstract base class :class:`sphinx_versioned.versions._BranchTag`.
+class BuiltVersions:
+    """Group relative navigation links by tag and branch, including detached commits as branches."""
 
-    Initlizes and latches into the git repo.
+    def __init__(self, versions: list[Version]) -> None:
+        self.branches: dict[str, str] = {}
+        self.tags: dict[str, str] = {}
+        for version in versions:
+            links = self.tags if isinstance(version, git.TagReference) else self.branches
+            links[version.name] = f"../{version.name}/index.html"
+
+
+class GitVersions:
+    """Discover Git references and manage checkouts.
 
     Parameters
     ----------
-    git_root : :class:`str`
+    git_root : str, Path or None
         Git repository root directory.
-    build_directory : :class:`str`
-        Path of build directory.
     force_branches : :class:`bool`
         This option allows `GitVersions` to treat the detached commits as normal branches.
         Use this option to build docs for detached head/commits.
     """
 
-    def __init__(self, git_root: str, build_directory: str | pathlib.Path, force_branches: bool) -> None:
+    def __init__(
+        self,
+        git_root: str | Path | None,
+        force_branches: bool,
+    ) -> None:
         self.git_root = git_root
-        self.build_directory = pathlib.Path(build_directory)
         self.force_branches = force_branches
-
-        # for detached head
-        self._active_branch = None
-
-        if not self.build_directory.exists():
-            self.build_directory.mkdir(parents=True, exist_ok=True)
 
         self.repo = git.Repo(git_root)
         if self.repo.bare:
             self.repo = git.Repo(os.getcwd())
             if self.repo.bare:
-                log.error("The git repository is bare. Add some commits then try again!")
-                sys.exit(-1)
-        log.success("latched into the git repo")
+                msg = "The git repository is bare. Add some commits then try again!"
+                raise ValueError(msg)
 
-        self._parse_branches()
+        log.info("latched into the git repo")
 
-    def _parse_branches(self) -> bool:
-        """Parse branches and tags into separate variables.
+        self.all_versions: list[Version] = [*self.repo.tags, *self.repo.branches]
 
-        Collect all branches and tags in `GitVersions.all_versions`.
-        Additionally, if the head is detached and `--force` is supplied, then append
-        a PseudoBranch representing the detached commit sha.
+        # A forced detached commit is a build candidate alongside the repository refs.
+        if self.repo.head.is_detached and force_branches:
+            self.all_versions.append(PseudoBranch(self.repo.head.commit.hexsha))
 
-        Returns
-        -------
-        :class:`bool`
-        """
-        self._raw_branches = self.repo.branches
-        self._raw_tags = self.repo.tags
-        self._branches = {x.name: self.build_directory / x.name for x in self._raw_branches}
-        self._tags = {x.name: self.build_directory / x.name for x in self._raw_tags}
-        self.all_versions: list[git.Reference | PseudoBranch] = [*self._raw_tags, *self._raw_branches]
+        log.debug("Found versions: %s", [x.name for x in self.all_versions])
 
-        # check if if the current git status is detached, if yes, and if `--force` is supplied -> append:
-        if self.repo.head.is_detached:
-            log.warning(f"git head detached {self.repo.head.is_detached}")
-            if self.force_branches:
-                log.debug("Forcing detached commit into PseudoBranch")
-                self.all_versions.append(PseudoBranch(self.repo.head.object.hexsha))
-
-        log.debug(f"Found versions: {[x.name for x in self.all_versions]}")
-        return True
-
-    def checkout(self, name, *args, **kwargs) -> bool:
+    def checkout(self, name: str, *args: object, **kwargs: object) -> object:
         """git checkout the branch/tag with its ``name``.
 
         Parameters
@@ -131,54 +88,27 @@ class GitVersions(_BranchTag):
         name : :class:`str`
             Name of the branch/tag.
         """
-        self._active_branch = name
-        log.debug(f"git checkout branch/tag: `{name}`")
+        log.debug("Checking out: `%s`", name)
         return self.repo.git.checkout(name, *args, **kwargs)
 
+    @contextmanager
+    def checked_out(self, name: str) -> Generator[None]:
+        """Restore the original branch or detached commit even if the build fails."""
+        original = self.active_branch.name
+        self.checkout(name)
+
+        try:
+            yield
+
+        finally:
+            self.checkout(original)
+
     @property
-    def active_branch(self):
+    def active_branch(self) -> Version:
         """Property to get the currently active branch."""
-        if self._active_branch:
-            return self._active_branch
 
         if self.repo.head.is_detached:
-            log.warning(f"git head detached: {self.repo.head.is_detached}")
+            log.warning("git head detached: %s", self.repo.head.is_detached)
             return PseudoBranch(self.repo.head.object.hexsha)
 
         return self.repo.active_branch
-
-
-class BuiltVersions(_BranchTag):
-    """Handles versions to build. Builds upon the abstract base class :class:`sphinx_versioned.versions._BranchTag`.
-
-    Parameters
-    ----------
-    versions : :class:`list`
-        Versions to be build.
-    build_directory : :class:`str`
-        Path of the build directory.
-    """
-
-    def __init__(self, versions: list, build_directory: str | pathlib.Path) -> None:
-        self._versions = versions
-        self.build_directory = pathlib.Path(build_directory)
-
-        if not self.build_directory.exists():
-            self.build_directory.mkdir(parents=True, exist_ok=True)
-
-        self._parse()
-
-    def _parse(self) -> bool:
-        """Parse raw branches/tags in :class:`~sphinx_versioned.versions.GitVersions` instance into separate variables."""
-        self._raw_tags = []
-        self._raw_branches = []
-
-        for tag in self._versions:
-            if isinstance(tag, git.TagReference):
-                self._raw_tags.append(tag)
-            else:
-                self._raw_branches.append(tag)
-
-        self._branches = {x.name: self.build_directory / x.name for x in self._raw_branches}
-        self._tags = {x.name: self.build_directory / x.name for x in self._raw_tags}
-        return True

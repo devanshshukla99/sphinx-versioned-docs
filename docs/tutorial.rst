@@ -115,13 +115,16 @@ some particular branch(s) and tag(s), they can be specified in the ``--branch`` 
 
     The above command will build all available branches and tags except ``v1.0``, ``v2.0``
 
-#. **For selecting and excluding simultaneously:** mention the branch/tag name with ``-`` in the CLI argument like (mind you selecting takes precedence over excluding one):
+#. **Combining selections and exclusions**
+
+    Exclusions always apply last.
 
     .. code-block:: console
 
-        $ sphinx-versioned --branch "main,-v2.0"
+        $ sphinx-versioned --branch "main,v*,-v2.0"
 
-    The above command will only build ``main`` and will exclude ``-v2.0`` (untouched because the package was only building ``main``).
+    This builds ``main`` and all versions starting with ``v`` except ``v2.0``.
+    If no versions remain, the command exits with an error.
 
 More such options are available at :ref:`options <settings>`.
 

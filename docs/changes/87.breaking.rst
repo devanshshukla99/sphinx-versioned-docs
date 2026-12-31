@@ -1,0 +1,1 @@
+Sphinx 9.0.4 or later and Typer 0.25.1 or later are required.
