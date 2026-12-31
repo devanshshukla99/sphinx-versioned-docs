@@ -1,10 +1,11 @@
 import os
-import git
 import sys
-import pathlib
+from pathlib import Path
+
+import git
 
 
-def prepare_ex_file(path):
+def prepare_ex_file(path: Path):
     with open(path / "example.rst", "w") as f:
         f.write("Obi-Wan\n")
         f.write("=======\n")
@@ -23,9 +24,9 @@ def prepare_ex_file(path):
     return True
 
 
-def add_ex_file_to_index(path):
+def add_ex_file_to_index(path: Path):
     data = ""
-    with open(path / "index.rst", "r") as f:
+    with open(path / "index.rst") as f:
         data = f.read()
 
     if "example.rst" in data:
@@ -39,11 +40,11 @@ def add_ex_file_to_index(path):
     return True
 
 
-def prepare_repo(path):
+def prepare_repo(path: Path):
     if (path / ".git").exists():
         print("Repo already exists...")
         print("Exiting...")
-        exit(-1)
+        sys.exit(-1)
 
     print("No existing repo; making...")
     repo = git.Repo.init(path)
@@ -58,8 +59,8 @@ def prepare_repo(path):
     return repo
 
 
-def main(path):
-    path = pathlib.Path(path)
+def main(path: str | Path):
+    path = Path(path)
     basepath = path / "docs"
 
     # Verify `docs` exists

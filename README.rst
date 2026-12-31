@@ -69,15 +69,15 @@ How to use
     :target: https://pypi.org/project/sphinx-versioned-docs/
     :alt: Package stability
 
-.. |license| image:: https://img.shields.io/pypi/l/sphinx-versioned-docs 
+.. |license| image:: https://img.shields.io/pypi/l/sphinx-versioned-docs
     :target: https://pypi.org/project/sphinx-versioned-docs/
     :alt: License
 
 .. |build| image:: https://github.com/devanshshukla99/sphinx-versioned-docs/actions/workflows/main.yml/badge.svg
     :alt: CI
 
-.. |codestyle| image:: https://img.shields.io/badge/code%20style-black-000000.svg
-   :target: https://github.com/psf/black
+.. |codestyle| image:: https://img.shields.io/badge/code%20style-Ruff-D7FF64.svg
+   :target: https://github.com/astral-sh/ruff
 
 .. |docs| image:: https://readthedocs.org/projects/sphinx-versioned-docs/badge/?version=latest
     :target: https://sphinx-versioned-docs.readthedocs.io/en/latest/?badge=latest

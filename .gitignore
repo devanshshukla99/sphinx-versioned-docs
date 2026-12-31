@@ -1,65 +1,82 @@
-  
-# Compiled files
+# Python bytecode and compiled extensions
+__pycache__/
 *.py[cod]
-*.a
-*.o
+*$py.class
 *.so
-*.pyd
-__pycache__
+*.o
+*.a
 
-# Ignore .c files by default to avoid including generated code. If you want to
-# add a non-generated .c extension, use `git add -f filename.c`.
-*.c
-
-# Other generated files
-MANIFEST
-
-# Sphinx
-_build
-_generated
-docs/api
-docs/generated
-
-# Packages/installer info
+# Packaging and setuptools-scm
+/build/
+/dist/
+/sdist/
+/wheels/
+/.eggs/
 *.egg
-*.egg-info
-dist
-build
-eggs
-.eggs
-parts
-bin
-var
-sdist
-develop-eggs
-.installed.cfg
-distribute-*.tar.gz
-
-# Other
-.cache
-.tox
-.*.swp
-.*.swo
-*~
-.project
-.pydevproject
-.settings
-.coverage
-cover
-htmlcov
-.pytest_cache
-
-# Mac OSX
-.DS_Store
-
-# PyCharm
-.idea
-
-*/_version.py
+*.egg-info/
 pip-wheel-metadata/
+/MANIFEST
+/sphinx_versioned/_version.py
 
-# tox
-**/.tmp/*
+# uv and local Python environments
+/uv.lock
+/.uv-cache/
+/.python-version
+.venv*/
+venv/
+env/
+ENV/
+__pypackages__/
 
-# vscode
-.vscode
+# Local configuration
+.env
+.env.*
+!.env.example
+!.env.sample
+.envrc
+*.log
+
+# Test environments and coverage
+/.tmp/
+.tox/
+.nox/
+.pytest_cache/
+.hypothesis/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+*.cover
+*.py,cover
+
+# Linting and type checking
+.cache/
+.ruff_cache/
+.mypy_cache/
+.dmypy.json
+dmypy.json
+.pyre/
+.pytype/
+
+# Sphinx output and generated documentation
+_build/
+/docs/_generated/
+/docs/generated/
+/docs/auto_examples/
+/docs/auto_user-guide/
+/docs/sg_execution_times.rst
+/docs/reference/*
+!/docs/reference/index.md
+.lycheecache
+
+# Local notebooks and editor files
+/*.ipynb
+.ipynb_checkpoints/
+.vscode/
+.idea/
+.claude/
+.continue/
+.DS_Store
+*.swp
+*.swo
+*~

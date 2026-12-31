@@ -1,9 +1,10 @@
 import os
-import git
 import sys
 
+import git
 
-def main(path):
+
+def main(path: str):
     try:
         repo = git.Repo(path)
         print("Found existing repo...")

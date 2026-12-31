@@ -1,6 +1,7 @@
 import os
-import pytest
 import pathlib
+
+import pytest
 from bs4 import BeautifulSoup as bs
 
 VERSIONS_SUPPOSED = {
@@ -15,7 +16,6 @@ OUTPATH = BASEPATH / "_build"
 def test_top_level_index():
     assert OUTPATH.exists()
     assert (OUTPATH / "index.html").is_file()
-    return
 
 
 @pytest.mark.parametrize("ver, files", VERSIONS_SUPPOSED.items())
@@ -26,11 +26,10 @@ def test_existence_of_html_files(ver, files):
     for file in files:
         assert (OUTPATH / ver / file).is_file()
         print(f"exists: {OUTPATH / ver / file}")
-    return
 
 
 @pytest.mark.parametrize("ver, files", VERSIONS_SUPPOSED.items())
-def test_existence_of_files_secondary(ver, files):
+def test_existence_of_files_secondary(ver: str, files: list[str]):
     check_files = VERSIONS_SUPPOSED.get("main")
 
     # Additional/unnecessary check for mental-sanity
@@ -38,11 +37,10 @@ def test_existence_of_files_secondary(ver, files):
     for check in check_files:
         check_expected_result = check in files
         assert (OUTPATH / ver / check).exists() is check_expected_result
-    return
 
 
 @pytest.mark.parametrize("ver, file", [(x, z) for x, y in VERSIONS_SUPPOSED.items() for z in y])
-def test_injected_hyperlinks(ver, file):
+def test_injected_hyperlinks(ver: str, file: str):
     assert (OUTPATH / ver / file).is_file()
 
     data = None
@@ -57,7 +55,7 @@ def test_injected_hyperlinks(ver, file):
     for inj in injected_code:
         # All hyper-links in the injected code
         hyperlinks = inj.find_all("a")
-        hyperlinks_text = set(x.text for x in hyperlinks)
+        hyperlinks_text = {x.text for x in hyperlinks}
 
         # Makesure all versions exist in hyperlinks
         assert set(VERSIONS_SUPPOSED.keys()) == hyperlinks_text
@@ -69,14 +67,11 @@ def test_injected_hyperlinks(ver, file):
             filepath = (OUTPATH / ver / file).parent / url
             assert filepath.is_file()
 
-    return
-
 
 @pytest.mark.parametrize("ver, file", [(x, z) for x, y in VERSIONS_SUPPOSED.items() for z in y])
-def test_injection_in_index(ver, file):
+def test_injection_in_index(ver: str, file: str):
     with open(OUTPATH / ver / file) as f:
         data = f.read()
         assert "injected" in data
         assert "rst-versions" in data
         assert ("rtd-versions" in data) is False
-    return

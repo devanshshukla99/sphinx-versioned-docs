@@ -17,7 +17,7 @@ Building versioned docs
 Initializing project with sphinx and git
 ----------------------------------------
 
-If you have problems initializing sphinx and git, then follow these instructions, otherwise you can skip directly to :ref:`initializing sphinx-versioned-docs <initializing_versioned_docs>` 
+If you have problems initializing sphinx and git, then follow these instructions, otherwise you can skip directly to :ref:`initializing sphinx-versioned-docs <initializing_versioned_docs>`
 
 Before we begin make sure you have `sphinx <https://pypi.org/project/Sphinx/>`__ install and some git history already in your project.
 If not, read `first steps with sphinx <http://www.sphinx-doc.org/en/stable/tutorial.html>`_ first.
@@ -43,7 +43,7 @@ Before using the ``sphinx-versioned-docs`` to build a versioned documentation. M
 
 - [x] Project initialized.
 - [x] git initialized.
-- [x] sphinx initilized.
+- [x] sphinx initialized.
 
 As soon as the above things are complete, you can perform a sanity check run with sphinx. Just go to the documentation folder (typically ``docs``) and run:
 
@@ -53,7 +53,7 @@ As soon as the above things are complete, you can perform a sanity check run wit
 
 This should generate a preliminary documentation for your project.
 
-Once you are satisfied with sphinx-build and have succesfully :ref:`installed <install>` the package,
+Once you are satisfied with sphinx-build and have successfully :ref:`installed <install>` the package,
 you can run the following command to generate the versioned documentation:
 
 .. code-block::
@@ -67,7 +67,7 @@ If you have problems initializing project and running sphinx, then follow at :re
 Generated output
 ----------------
 
-After the build has succeded, your docs should be available in ``<output directory>/<branch>/index.html`` with a version selector menu/badge present.
+After the build has succeeded, your docs should be available in ``<output directory>/<branch>/index.html`` with a version selector menu/badge present.
 
 .. note::
 
@@ -86,7 +86,7 @@ By default, ``sphinx-versioned-docs`` will try to build all tags and branches pr
 However, this behaviour can be augmented using the ``--branch`` command-line-argument, to build/exclude
 some particular branch(s) and tag(s), they can be specified in the ``--branch`` argument as:
 
-#. **For selecting a branch:** mention the branch/tag name in the CLI arugment like:
+#. **For selecting a branch:** mention the branch/tag name in the CLI argument like:
 
     .. code-block:: console
 
@@ -115,7 +115,7 @@ some particular branch(s) and tag(s), they can be specified in the ``--branch`` 
 
     The above command will build all available branches and tags except ``v1.0``, ``v2.0``
 
-#. **For selecting and excluding simultaneously:** mention the branch/tag name with ``-`` in the CLI argument like (mind you selecting takes presidence over excluding one):
+#. **For selecting and excluding simultaneously:** mention the branch/tag name with ``-`` in the CLI argument like (mind you selecting takes precedence over excluding one):
 
     .. code-block:: console
 

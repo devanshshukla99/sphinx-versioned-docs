@@ -1,6 +1,7 @@
 import os
+from pathlib import Path
+
 import pytest
-import pathlib
 from bs4 import BeautifulSoup as bs
 
 VERSIONS_SUPPOSED = {
@@ -10,29 +11,27 @@ VERSIONS_SUPPOSED = {
     "v2.0": ["index.html", "example.html", "code_ref/api_ref/example2.html"],
     "main": ["index.html", "example.html", "code_ref/api_ref/example2.html"],
 }
-BASEPATH = pathlib.Path(os.getcwd()) / "docs"
+BASEPATH = Path(os.getcwd()) / "docs"
 OUTPATH = BASEPATH / "_build"
 
 
 def test_top_level_index():
     assert OUTPATH.exists()
     assert (OUTPATH / "index.html").is_file()
-    return
 
 
 @pytest.mark.parametrize("ver, files", VERSIONS_SUPPOSED.items())
-def test_existence_of_html_files(ver, files):
+def test_existence_of_html_files(ver: str, files: list[str]):
     assert OUTPATH.exists()
     assert (OUTPATH / ver).exists()
     print(f"exists: {OUTPATH / ver}")
     for file in files:
         assert (OUTPATH / ver / file).is_file()
         print(f"exists: {OUTPATH / ver / file}")
-    return
 
 
 @pytest.mark.parametrize("ver, files", VERSIONS_SUPPOSED.items())
-def test_existence_of_files_secondary(ver, files):
+def test_existence_of_files_secondary(ver: str, files: list[str]):
     check_files = VERSIONS_SUPPOSED.get("main")
 
     # Additional/unnecessary check for mental-sanity
@@ -41,13 +40,12 @@ def test_existence_of_files_secondary(ver, files):
         check_expected_result = check in files
         print(f"{ver}|{check}: {(OUTPATH / ver / check).exists()} vs {check_expected_result}")
         assert (OUTPATH / ver / check).exists() is check_expected_result
-    return
 
 
 @pytest.mark.parametrize(
     "ver, expected", ((x, y) for x, y in zip(VERSIONS_SUPPOSED.keys(), [False, True, True]))
 )
-def test_file_content(ver, expected):
+def test_file_content(ver: str, expected: str):
     # Verify content of `example.html`
     file = "example.html"
     content_to_verify = "Hello there.\n General Kenobi!\n"
@@ -70,7 +68,7 @@ def test_file_content(ver, expected):
 
 
 @pytest.mark.parametrize("ver, file", [(x, z) for x, y in VERSIONS_SUPPOSED.items() for z in y])
-def test_injected_hyperlinks(ver, file):
+def test_injected_hyperlinks(ver: str, file: str):
     assert (OUTPATH / ver / file).is_file()
 
     data = None
@@ -85,7 +83,7 @@ def test_injected_hyperlinks(ver, file):
     for inj in injected_code:
         # All hyper-links in the injected code
         hyperlinks = inj.find_all("a")
-        hyperlinks_text = set(x.text for x in hyperlinks)
+        hyperlinks_text = {x.text for x in hyperlinks}
 
         # Makesure all versions exist in hyperlinks
         assert set(VERSIONS_SUPPOSED.keys()) == hyperlinks_text
@@ -93,8 +91,6 @@ def test_injected_hyperlinks(ver, file):
 
         # Test hyperlinks
         for link in hyperlinks:
-            url = pathlib.Path(link.attrs.get("href"))
+            url = Path(link.attrs.get("href"))
             filepath = (OUTPATH / ver / file).parent / url
             assert filepath.is_file()
-
-    return

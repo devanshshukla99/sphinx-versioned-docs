@@ -1,17 +1,21 @@
-import os
 import fnmatch
-import shutil
+import os
 import pathlib
+import shutil
+import sys
+
+from git import Reference
+from loguru import logger as log
 from sphinx import application
 from sphinx import config as sphinx_config
-from sphinx.errors import SphinxError
 from sphinx.cmd.build import build_main
+from sphinx.errors import SphinxError
 
-from loguru import logger as log
-
+from sphinx_versioned.lib import ConfigInject, TempDir
 from sphinx_versioned.sphinx_ import EventHandlers
-from sphinx_versioned.lib import TempDir, ConfigInject
-from sphinx_versioned.versions import GitVersions, BuiltVersions, PseudoBranch
+from sphinx_versioned.versions import BuiltVersions, GitVersions, PseudoBranch
+
+Version = Reference | PseudoBranch
 
 
 class VersionedDocs:
@@ -28,14 +32,26 @@ class VersionedDocs:
     config : :class:`dict`
     """
 
+    # Populated from the CLI options by _parse_config.
+    chdir: str
+    git_root: str
+    output_dir: pathlib.Path
+    local_conf: pathlib.Path
+    main_branch: str | None
+    select_branches: list[str] | None
+    exclude_branches: list[str] | None
+    force_branches: bool
+    prebuild_branches: bool
+    quite: bool
+    verbose: bool
+
     def __init__(self, config: dict, debug: bool = False) -> None:
         self.config = config
         self._parse_config(config)
         self._handle_paths()
 
-        self._versions_to_pre_build = []
-        self._versions_to_build = []
-        self._failed_build = []
+        self._versions_to_pre_build: list[Version] = []
+        self._versions_to_build: list[Version] = []
 
         # Get all versions and make a lookup table
         self._all_branches = self.versions.all_versions
@@ -56,9 +72,9 @@ class VersionedDocs:
         self.prebuild()
 
         # Adds our extension to the sphinx-config
-        application.Config = ConfigInject
+        application.Config = ConfigInject  # type: ignore[misc]
         # Sphinx >= 9.0 creates the config object inside `sphinx.config`
-        sphinx_config.Config = ConfigInject
+        sphinx_config.Config = ConfigInject  # type: ignore[misc]
 
         self.build()
 
@@ -72,7 +88,7 @@ class VersionedDocs:
         for varname, value in config.items():
             setattr(self, varname, value)
 
-        self._additional_args = ()
+        self._additional_args: tuple[str, ...] = ()
         self._additional_args += ("-Q",) if self.quite else ()
         self._additional_args += ("-vv",) if self.verbose else ()
         return True
@@ -95,8 +111,7 @@ class VersionedDocs:
             log.error(f"conf.py does not exist at {self.local_conf}")
             raise FileNotFoundError(f"conf.py not found at {self.local_conf.parent}")
 
-        log.success(f"located conf.py")
-        return
+        log.success("located conf.py")
 
     def _select_branches(self) -> None:
         if not self.select_branches:
@@ -106,7 +121,7 @@ class VersionedDocs:
         for tag in self.select_branches:
             filtered_tags = fnmatch.filter(self._lookup_branch.keys(), tag)
             if filtered_tags:
-                self._versions_to_pre_build.extend([self._lookup_branch.get(x) for x in filtered_tags])
+                self._versions_to_pre_build.extend([self._lookup_branch[x] for x in filtered_tags])
             elif self.force_branches:
                 log.warning(f"Forcing build for branch `{tag}`, be careful, it may or may not exist!")
                 self._versions_to_pre_build.append(PseudoBranch(tag))
@@ -123,11 +138,11 @@ class VersionedDocs:
         for tag in self.exclude_branches:
             filtered_tags = fnmatch.filter(_names_versions_to_pre_build, tag)
             for x in filtered_tags:
-                self._versions_to_pre_build.remove(self._lookup_branch.get(x))
+                self._versions_to_pre_build.remove(self._lookup_branch[x])
 
         return
 
-    def _select_exclude_branches(self) -> list:
+    def _select_exclude_branches(self) -> None:
         log.debug(f"Instructions to select: `{self.select_branches}`")
         log.debug(f"Instructions to exclude: `{self.exclude_branches}`")
         self._versions_to_pre_build = []
@@ -136,7 +151,6 @@ class VersionedDocs:
         self._exclude_branches()
 
         log.info(f"selected branches: `{[x.name for x in self._versions_to_pre_build]}`")
-        return
 
     def _generate_top_level_index(self) -> None:
         """Generate a top-level ``index.html`` which redirects to the main-branch version specified
@@ -162,7 +176,7 @@ class VersionedDocs:
         return
 
     def _build(self, tag, _prebuild: bool = False) -> bool:
-        """Internal build method which actually carries out the pre-build/build transctions
+        """Internal build method which actually carries out the pre-build/build transactions
         inside a temporary directory then copy the asset files to the output directory
         if it's not a pre-build.
 
@@ -185,14 +199,14 @@ class VersionedDocs:
             log.debug(f"Checking out the tag in temporary directory: {temp_dir}")
             source = str(self.local_conf.parent)
             target = temp_dir
-            argv = (source, target)
+            argv: tuple[str, ...] = (source, target)
             argv += self._additional_args
             result = build_main(argv)
             if result != 0:
                 raise SphinxError
 
             if _prebuild:
-                log.success(f"pre-build succeded for {tag} :)")
+                log.success(f"pre-build succeeded for {tag} :)")
                 return True
 
             output_with_tag = self.output_dir / tag
@@ -200,7 +214,7 @@ class VersionedDocs:
                 output_with_tag.mkdir(parents=True, exist_ok=True)
 
             shutil.copytree(temp_dir, output_with_tag, False, None, dirs_exist_ok=True)
-            log.success(f"build succeded for {tag} ;)")
+            log.success(f"build succeeded for {tag} ;)")
             return True
 
     def prebuild(self) -> None:
@@ -250,7 +264,7 @@ class VersionedDocs:
         # get active branch
         self._active_branch = self.versions.active_branch
 
-        self._built_version = []
+        self._built_version: list[Version] = []
         EventHandlers.VERSIONS = BuiltVersions(self._versions_to_build, self.versions.build_directory)
 
         for tag in self._versions_to_build:
@@ -260,10 +274,7 @@ class VersionedDocs:
                 self._built_version.append(tag)
             except SphinxError:
                 log.error(f"build failed for {tag}")
-                exit(-1)
+                sys.exit(-1)
             finally:
                 # restore to active branch
                 self.versions.checkout(self._active_branch)
-        return
-
-    pass

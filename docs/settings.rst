@@ -61,7 +61,7 @@ These command line options must be specified when executing the ``sphinx-version
     The branch/tag names can be separated by ``,`` or ``|`` and supports regex.
 
     Example: ``sphinx-versioned --branch="main, v1.0, v2.0"``
-    
+
     ``sphinx-versioned --branch="main, -v*"``
 
 .. option:: -m <branch name>, --main-branch <branch name>
