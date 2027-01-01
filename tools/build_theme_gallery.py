@@ -19,7 +19,10 @@ with (ROOT / "pyproject.toml").open("rb") as config:
     theme_packages = tomllib.load(config)["project"]["optional-dependencies"]["themes"]
 
 # Astropy registers its Sphinx theme under a different name.
-THEMES = tuple("bootstrap-astropy" if name == "astropy_sphinx_theme" else name for name in theme_packages)
+THEMES = tuple(
+    "bootstrap-astropy" if name == "astropy_sphinx_theme" else name.replace("-", "_")
+    for name in theme_packages
+)
 
 
 def create_theme_branches(root: Path) -> None:
