@@ -11,8 +11,9 @@ from bs4 import BeautifulSoup
 from sphinx import application, config
 from typer.testing import CliRunner
 
+from sphinx_versioned import __version__
 from sphinx_versioned.build import BuildConfig, VersionedDocs
-from sphinx_versioned.cli import app
+from sphinx_versioned.cli import app, show_version
 from sphinx_versioned.lib import ConfigInject
 from sphinx_versioned.sphinx_ import PACKAGE_DIR
 from sphinx_versioned.versions import BuiltVersions, GitVersions
@@ -49,7 +50,7 @@ def project(tmp_path: Path) -> Project:
         "exclude_branches": [],
         "prebuild_branches": False,
         "force_branches": False,
-        "quite": True,
+        "quiet": True,
         "verbose": False,
     }
 
@@ -665,7 +666,7 @@ def test_debug_build_config(project: Project, tmp_path: Path) -> None:
     assert docs.prebuild_branches is False
     assert docs.local_conf == tmp_path / "docs" / "conf.py"
     assert docs.output_dir == tmp_path / "output"
-    assert docs._additional_args == ("-Q", "-vv")
+    assert docs._additional_args == ("-vv",)
     assert not any(docs.output_dir.iterdir())
 
 
@@ -703,10 +704,18 @@ def test_chdir_removed_during_prebuild(project: Project, tmp_path: Path) -> None
     assert (tmp_path / "output" / "release" / "index.html").is_file()
 
 
+def test_cli_version(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    assert show_version(False) is False
+    monkeypatch.chdir(tmp_path)
+    result = CliRunner().invoke(app, ["--version", "--chdir", "missing"])
+    assert result.exit_code == 0
+    assert result.stdout.strip() == f"sphinx-versioned {__version__}"
+
+
 @pytest.mark.usefixtures("project")
 def test_cli_output_creation_error(tmp_path: Path) -> None:
     (tmp_path / "blocked").touch()
-    result = CliRunner().invoke(app, ["--chdir", str(tmp_path), "--output", "blocked/site"])
+    result = CliRunner().invoke(app, ["--chdir", str(tmp_path), "-o", "blocked/site"])
     assert result.exit_code == 2
     assert "--output" in result.output
     assert "Cannot create output directory" in result.output
@@ -726,7 +735,7 @@ def test_cli_chdir_paths(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Non
     assert result.exit_code == 0, result.output
     assert (tmp_path / "out" / "release" / "index.html").is_file()
 
-    result = runner.invoke(app, [*args, "--local-conf", "missing", "--output", "unused"])
+    result = runner.invoke(app, [*args, "--local-conf", "missing", "-o", "unused"])
     assert result.exit_code == 2
     assert "--local-conf" in result.output
     assert not (tmp_path / "unused").exists()
@@ -741,7 +750,6 @@ def test_build_reads_current_options(project: Project, monkeypatch: pytest.Monke
     _, options = project
     docs = VersionedDocs(options, debug=True)
     docs.config["prebuild_branches"] = True
-    docs.config["quite"] = False
     docs.config["verbose"] = True
     calls: list[tuple[str, ...]] = []
 

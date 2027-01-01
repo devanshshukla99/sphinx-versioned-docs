@@ -36,7 +36,7 @@ class BuildConfig(TypedDict):
     output_dir: str | Path
     local_conf: str | Path
     force_branches: bool
-    quite: bool
+    quiet: bool
     verbose: bool
     chdir: NotRequired[str | Path | None]
     main_branch: NotRequired[str | None]
@@ -104,6 +104,12 @@ class VersionedDocs:
     """
 
     def __init__(self, config: BuildConfig, debug: bool = False) -> None:
+        if config.get("reset_intersphinx_mapping") and config.get("prebuild_branches", True):
+            log.warning("Disabling prebuild because intersphinx mappings are reset.")
+
+            config = config.copy()
+            config["prebuild_branches"] = False
+
         self.config = config
         self._handle_paths()
 
@@ -140,8 +146,10 @@ class VersionedDocs:
 
     @property
     def _additional_args(self) -> tuple[str, ...]:
-        args = ("-Q",) if self.config["quite"] else ()
-        return (*args, "-vv") if self.config["verbose"] else args
+        if self.config["verbose"]:
+            return ("-vv",)
+
+        return ("-Q",) if self.config["quiet"] else ()
 
     def _handle_paths(self) -> None:
         """Method to handle cwd and path for local config, as well as configure
@@ -151,15 +159,19 @@ class VersionedDocs:
         self.chdir = Path(directory).absolute() if directory else Path.cwd()
         git_root = self.chdir / (self.config["git_root"] or ".")
         self.output_dir = self.chdir / self.config["output_dir"]
+
         self._check_output_symlinks(self.output_dir)
+
         if not git_root.is_dir():
             raise BuildPathError("--git-root", f"{git_root} is not a directory.")
+
         if self.output_dir.exists() and not self.output_dir.is_dir():
             raise BuildPathError("--output", f"{self.output_dir} is not a directory.")
 
         self.local_conf = self.chdir / self.config["local_conf"]
         if self.local_conf.name != "conf.py":
             self.local_conf /= "conf.py"
+
         if not self.local_conf.is_file():
             raise BuildPathError("--local-conf", f"Missing configuration file at {self.local_conf}")
 
