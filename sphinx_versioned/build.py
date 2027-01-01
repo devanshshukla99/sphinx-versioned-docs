@@ -23,6 +23,12 @@ def _fail(message: str) -> Never:
     raise SystemExit(1)
 
 
+class BuildPathError(ValueError):
+    def __init__(self, option: str, message: str) -> None:
+        self.option = option
+        super().__init__(message)
+
+
 class BuildConfig(TypedDict):
     """Options accepted by :class:`~sphinx_versioned.build.VersionedDocs`."""
 
@@ -143,20 +149,32 @@ class VersionedDocs:
         """
         directory = self.config.get("chdir")
         self.chdir = Path(directory).absolute() if directory else Path.cwd()
-        base = self.chdir if directory else Path()
-        with chdir(self.chdir):
-            self.versions = GitVersions(self.config["git_root"], self.force_branches)
-
-        self.output_dir = base / self.config["output_dir"]
+        git_root = self.chdir / (self.config["git_root"] or ".")
+        self.output_dir = self.chdir / self.config["output_dir"]
         self._check_output_symlinks(self.output_dir)
-        self.output_dir.mkdir(parents=True, exist_ok=True)
-        self._output_root = self.output_dir.resolve()
+        if not git_root.is_dir():
+            raise BuildPathError("--git-root", f"{git_root} is not a directory.")
+        if self.output_dir.exists() and not self.output_dir.is_dir():
+            raise BuildPathError("--output", f"{self.output_dir} is not a directory.")
 
-        self.local_conf = base / self.config["local_conf"]
+        self.local_conf = self.chdir / self.config["local_conf"]
         if self.local_conf.name != "conf.py":
             self.local_conf /= "conf.py"
-        if not self.local_conf.exists():
-            raise FileNotFoundError(f"conf.py not found at {self.local_conf.parent}")
+        if not self.local_conf.is_file():
+            raise BuildPathError("--local-conf", f"Missing configuration file at {self.local_conf}")
+
+        with chdir(self.chdir):
+            self.versions = GitVersions(git_root, self.force_branches)
+
+        self._ensure_output_dir(self.output_dir)
+        self._output_root = self.output_dir.resolve()
+
+    @staticmethod
+    def _ensure_output_dir(path: Path) -> None:
+        try:
+            path.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            raise BuildPathError("--output", f"Cannot create output directory {path}: {exc}") from exc
 
     @staticmethod
     def _check_output_symlinks(path: Path) -> None:
@@ -227,7 +245,7 @@ class VersionedDocs:
                 _fail(f"The top-level redirect conflicts with a version directory at {redirect}.")
 
         # Restoring HEAD can remove the output directory if a prebuilt ref tracked it.
-        self._output_root.mkdir(parents=True, exist_ok=True)
+        self._ensure_output_dir(self._output_root)
 
         # Let the output filesystem resolve case and Unicode aliases;
         # Creating children first reserves their parents against later version names.

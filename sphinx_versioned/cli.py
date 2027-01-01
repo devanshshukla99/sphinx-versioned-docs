@@ -7,7 +7,7 @@ from rich.console import Console
 from rich.logging import RichHandler
 from typer import BadParameter, Option, Typer
 
-from sphinx_versioned.build import BuildConfig, VersionedDocs
+from sphinx_versioned.build import BuildConfig, BuildPathError, VersionedDocs
 from sphinx_versioned.lib import parse_branch_selection
 
 log = logging.getLogger(__package__)
@@ -27,10 +27,8 @@ def main(
     chdir: Annotated[
         Path | None, Option("--chdir", "-c", exists=True, file_okay=False, help="Working directory.")
     ] = None,
-    output_dir: Annotated[Path, Option("--output", "-O", readable=False, help="Output directory.")] = Path(
-        "docs/_build"
-    ),
-    git_root: Annotated[Path | None, Option(readable=False, help="Git repository directory.")] = None,
+    output_dir: Annotated[Path, Option("--output", "-O", help="Output directory.")] = Path("docs/_build"),
+    git_root: Annotated[Path | None, Option(help="Git repository directory.")] = None,
     local_conf: Annotated[Path, Option(help="Path to Sphinx conf.py.")] = Path("docs/conf.py"),
     reset_intersphinx_mapping: Annotated[
         bool, Option("--reset-intersphinx", "-rI", help="Reset intersphinx mappings after each build.")
@@ -101,35 +99,29 @@ def main(
     log.handlers.clear()
     log.addHandler(handler)
 
-    base = chdir or Path.cwd()
-    for option, path in (("--output", output_dir), ("--git-root", git_root)):
-        if path is None:
-            continue
-
-        directory = base / path
-        if directory.exists() and not directory.is_dir():
-            raise BadParameter(f"{directory} is not a directory.", param_hint=option)
-
     select_branches, exclude_branches = parse_branch_selection(branches)
 
     if reset_intersphinx_mapping:
         log.warning("Forcing --no-prebuild")
         prebuild = False
 
-    config = BuildConfig(
-        chdir=chdir,
-        output_dir=output_dir,
-        git_root=git_root,
-        local_conf=local_conf,
-        reset_intersphinx_mapping=reset_intersphinx_mapping,
-        sphinx_compatibility=sphinx_compatibility,
-        prebuild_branches=prebuild,
-        select_branches=select_branches,
-        exclude_branches=exclude_branches,
-        main_branch=main_branch,
-        floating_badge=floating_badge,
-        quite=quite,
-        verbose=verbose,
-        force_branches=force_branches,
-    )
-    return VersionedDocs(config)
+    try:
+        config = BuildConfig(
+            chdir=chdir,
+            output_dir=output_dir,
+            git_root=git_root,
+            local_conf=local_conf,
+            reset_intersphinx_mapping=reset_intersphinx_mapping,
+            sphinx_compatibility=sphinx_compatibility,
+            prebuild_branches=prebuild,
+            select_branches=select_branches,
+            exclude_branches=exclude_branches,
+            main_branch=main_branch,
+            floating_badge=floating_badge,
+            quite=quite,
+            verbose=verbose,
+            force_branches=force_branches,
+        )
+        return VersionedDocs(config)
+    except BuildPathError as exc:
+        raise BadParameter(str(exc), param_hint=exc.option) from exc

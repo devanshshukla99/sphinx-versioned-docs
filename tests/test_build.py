@@ -704,21 +704,35 @@ def test_chdir_removed_during_prebuild(project: Project, tmp_path: Path) -> None
 
 
 @pytest.mark.usefixtures("project")
+def test_cli_output_creation_error(tmp_path: Path) -> None:
+    (tmp_path / "blocked").touch()
+    result = CliRunner().invoke(app, ["--chdir", str(tmp_path), "--output", "blocked/site"])
+    assert result.exit_code == 2
+    assert "--output" in result.output
+    assert "Cannot create output directory" in result.output
+
+
+@pytest.mark.usefixtures("project")
 def test_cli_chdir_paths(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.chdir(tmp_path / "docs")
-    name = tmp_path.name
-    Path(name).touch()
+    Path("out").touch()
+    Path("docs").touch()
 
     runner = CliRunner()
-    args = ["--chdir", str(tmp_path.parent), "--branch", "release", "--main-branch", "release"]
-    paths = ["--output", f"{name}/out", "--git-root", name, "--local-conf", f"{name}/docs"]
+    args = ["--chdir", str(tmp_path), "--branch", "release", "--main-branch", "release"]
+    paths = ["--output", "out", "--git-root", ".", "--local-conf", "docs"]
     result = runner.invoke(app, [*args, *paths])
 
     assert result.exit_code == 0, result.output
     assert (tmp_path / "out" / "release" / "index.html").is_file()
 
+    result = runner.invoke(app, [*args, "--local-conf", "missing", "--output", "unused"])
+    assert result.exit_code == 2
+    assert "--local-conf" in result.output
+    assert not (tmp_path / "unused").exists()
+
     for option in ("--output", "--git-root"):
-        result = runner.invoke(app, [*args, option, f"{name}/docs/conf.py"])
+        result = runner.invoke(app, [*args, option, "docs/conf.py"])
         assert result.exit_code == 2
         assert option in result.output
 
