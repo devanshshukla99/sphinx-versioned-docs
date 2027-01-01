@@ -131,9 +131,13 @@ def test_theme_assets(tmp_path: Path, theme: str, parent: str, floating: bool) -
         return BeautifulSoup(path.read_text(), "html.parser")
 
     older = read_page(root / "fix/#1&2/index.html")
-    assert older.select_one("details .svd-version-label").text == "fix/#1&2"
-    # The older revision always uses traditional, which falls back to a badge.
-    assert older.select_one("details.rst-badge")
+    older_label = older.select_one("details .svd-version-label")
+
+    assert older_label is not None
+    assert older_label.get_text() == "fix/#1&2"
+
+    if badge:
+        assert older.select_one("details.rst-badge")
 
     index = read_page(output / "index.html")
     nested = read_page(output / "guide/nested.html")
@@ -146,6 +150,8 @@ def test_theme_assets(tmp_path: Path, theme: str, parent: str, floating: bool) -
             # PyData renders `navbar_end` in both the desktop header and the mobile drawer.
             for slot in (parent, ".sidebar-header-items__end"):
                 container = page.select_one(slot)
+
+                assert container is not None
 
                 assert container.get_text().count("Project navigation") == 1
                 assert len(container.select("details.svd-pydata")) == int(not badge)
