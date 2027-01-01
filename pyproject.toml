@@ -37,8 +37,16 @@ dev = ["pre-commit", "towncrier"]
 
 [project.optional-dependencies]
 docs = ["sphinx-automodapi>=0.13", "sphinx_rtd_theme"]
+themes = [
+    "sphinx_rtd_theme",
+    "astropy_sphinx_theme",
+    "sphinx_book_theme",
+    "pydata_sphinx_theme",
+    "furo",
+    "alabaster",
+]
 tests = ["pytest", "beautifulsoup4"]
-all = ["sphinx-versioned-docs[docs,tests]"]
+all = ["sphinx-versioned-docs[docs,tests,themes]"]
 
 [project.urls]
 Homepage = "https://github.com/devanshshukla99/sphinx-versioned-docs"
