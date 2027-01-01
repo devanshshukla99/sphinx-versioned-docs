@@ -1,7 +1,6 @@
 .injected .rst-versions .rst-current-version {
     display: flex;
     align-items: center;
-    gap: 8px;
 }
 
 .injected .rst-versions .rst-current-version::before,
@@ -10,26 +9,43 @@
 }
 
 .injected .rst-versions.rst-badge .rst-current-version {
-    height: 45px;
-    padding: 0 14px;
+    position: relative;
+    height: auto;
+    font-size: 14.4px;
+    line-height: 19px;
+    padding: 13px 26px 13px 14px;
+    background-color: #272525;
+    color: #27ae60;
+}
+
+.injected .rst-versions.rst-badge .rst-version-caret {
+    position: absolute;
+    right: 14px;
+    top: 50%;
+    margin-top: -3px;
 }
 
 .rst-current-version .fa-code-branch {
     flex: 0 0 16px;
+    width: 16px;
     height: 18px;
-    color: #888;
+    color: #fcfcfc;
 }
 
 .rst-version-label {
+    margin-inline: 8px;
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
 }
 
 .rst-version-caret {
+    flex: none;
+    width: 0;
+    height: 0;
     margin-left: auto;
     border-inline: 6px solid transparent;
-    border-top: 6px solid #888;
+    border-top: 6px solid #808080;
 }
 
 .rst-versions.shift-up .rst-version-caret {

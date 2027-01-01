@@ -2,25 +2,15 @@
 sphinx-versioned-docs
 =====================
 
-+-------------------------+-----------------------+
-| |python-versions|       | |pypi-status|         |
-+-------------------------+-----------------------+
-| |build|                 | |docs|                |
-+-------------------------+-----------------------+
-| |license|               | |codestyle|           |
-+-------------------------+-----------------------+
-| |pypi-version|          | |pypi-downloads|      |
-+-------------------------+-----------------------+
-| |conda-version|         | |conda-downloads|     |
-+-------------------------+-----------------------+
+|build| |docs| |pypi-version| |python-versions| |license|
 
-Sphinx extension that allows building versioned docs for self-hosting.
+|pypi-downloads| |conda-version| |conda-downloads|
 
-It works by producing docs for all(specified) branches in separate folders and injects a readthedocs-like version selector menu/badge.
+Build and self-host versioned Sphinx documentation from Git branches and tags.
 
-This project is a fork of `Smile-SA/sphinx-versions <https://github.com/Smile-SA/sphinx-versions>`_ with significant changes.
+``sphinx-versioned-docs`` builds documentation for multiple Git revisions into temp directories and integrates a version selector into the generated documentation.
 
-Get started using the `documentation`_
+The resulting static HTML can be hosted on GitHub Pages, GitLab Pages or any other static web hosting service.
 
 sphinx-versioned-docs in action!
 --------------------------------
@@ -30,54 +20,85 @@ sphinx-versioned-docs in action!
   :alt: sphinx-rtd-theme with a version selector menu
 
 
-How to use
-==========
+Features
+========
 
-.. code:: bash
+- Build documentation for multiple git tags and branches
+- Select and exclude versions using patterns
+- Integrate a version selector into your sphinx theme; or display it as a floating badge
 
-    sphinx-versioned --help
+Installation
+============
 
-.. code:: console
+Install ``sphinx-versioned-docs`` in your documentation environment:
 
-    Usage: sphinx-versioned [OPTIONS]
+.. code-block:: bash
 
-    Create sphinx documentation with a version selector menu.
+   python -m pip install sphinx-versioned-docs
 
-    ╭─ Options ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-    │ --chdir                                          TEXT  Make this the current working directory before running. [default: None]                            │
-    │ --output                  -O                     TEXT  Output directory. [default: docs/_build]                                                           │
-    │ --git-root                                       TEXT  Path to directory in the local repo. Default is CWD.                                               │
-    │ --local-conf                                     TEXT  Path to conf.py for sphinx-versions to read config from. [default: docs/conf.py]                   │
-    │ --reset-intersphinx       -rI                          Reset intersphinx mapping; acts as a patch for issue #17                                           │
-    │ --sphinx-compatibility    -Sc                          Adds compatibility for older sphinx versions by monkey patching certain functions.                 │
-    │ --prebuild                      --no-prebuild          Pre-builds the documentations; Use `--no-prebuild` to half the runtime. [default: prebuild]        │
-    │ --branch                  -b                     TEXT  Build documentation for specific branches and tags. [default: None]                                │
-    │ --main-branch             -m                     TEXT  Main branch to which the top-level `index.html` redirects to. Defaults to `main`.                  │
-    │ --floating-badge,--badge                               Turns the version selector menu into a floating badge.                                             │
-    │ --quite                         --no-quite             Silent `sphinx`. Use `--no-quite` to get build output from `sphinx`. [default: quite]              │
-    │ --verbose                 -v                           Pass -vv directly to Sphinx for verbose output.                                                    │
-    │ --log                     -log                   [debug|info|warning|error|critical]  Set the logging level. [default: info]                              │
-    │ --force                                                Force branch selection. Use this option to build detached head/commits. [Default: False]           │
-    │ --help                                                 Show this message and exit.                                                                        │
-    ╰───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+Alternatively, install it through conda-forge:
+
+.. code-block:: bash
+
+   conda install -c conda-forge sphinx-versioned-docs
+
+Quick start
+===========
+
+If your Git repository contains a Sphinx project with its configuration at ``docs/conf.py``, simply run:
+
+.. code-block:: bash
+
+   sphinx-versioned
+
+The generated documentation is placed in ``docs/_build`` by default, with each version in its own directory.
+
+To customize the output directory:
+
+.. code-block:: bash
+
+   sphinx-versioned --output public
+
+To build release tags matching a pattern and redirect visitors to a specific version, for example:
+
+.. code-block:: bash
+
+   sphinx-versioned --branch "v*" --main-branch v2.0.0
+
+To display the version selector as a floating badge:
+
+.. code-block:: bash
+
+   sphinx-versioned --floating-badge
+
+Command-line interface
+======================
+
+Run the following command to see all available options:
+
+.. code-block:: bash
+
+   sphinx-versioned --help
+
+For more information on configuration, supported themes and usage, see the `documentation`_.
+
+Acknowledgements
+================
+
+This project originated as a fork of `Smile-SA/sphinx-versions <https://github.com/Smile-SA/sphinx-versions>`_ with significant changes.
+
 
 .. |python-versions| image:: https://img.shields.io/pypi/pyversions/sphinx-versioned-docs.svg?logo=python&logoColor=FBE072
     :target: https://pypi.org/project/sphinx-versioned-docs/
     :alt: Python versions supported
-
-.. |pypi-status| image:: https://img.shields.io/pypi/status/sphinx-versioned-docs.svg
-    :target: https://pypi.org/project/sphinx-versioned-docs/
-    :alt: Package stability
 
 .. |license| image:: https://img.shields.io/pypi/l/sphinx-versioned-docs
     :target: https://pypi.org/project/sphinx-versioned-docs/
     :alt: License
 
 .. |build| image:: https://github.com/devanshshukla99/sphinx-versioned-docs/actions/workflows/main.yml/badge.svg
-    :alt: CI
-
-.. |codestyle| image:: https://img.shields.io/badge/code%20style-Ruff-D7FF64.svg
-   :target: https://github.com/astral-sh/ruff
+   :target: https://github.com/devanshshukla99/sphinx-versioned-docs/actions/workflows/main.yml
+   :alt: CI
 
 .. |docs| image:: https://readthedocs.org/projects/sphinx-versioned-docs/badge/?version=latest
     :target: https://sphinx-versioned-docs.readthedocs.io/en/latest/?badge=latest

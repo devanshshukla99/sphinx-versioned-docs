@@ -3,6 +3,7 @@ name: check-changelog
 on:
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, labeled, unlabeled]
 
 permissions:
   contents: read
@@ -12,15 +13,26 @@ jobs:
     if: "!contains(github.event.pull_request.labels.*.name, 'no-changelog-entry-needed')"
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout PR branch
+      - name: Checkout PR
         uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+
       - name: Find changelog entry
         env:
           PR_NUMBER: ${{ github.event.number }}
         run: |
-          if compgen -G "docs/changes/$PR_NUMBER.*.rst"; then
-            echo "changelog exists"
-          else
-            echo "changelog entry not found"
+          fragment=$(git diff --name-only --diff-filter=A --no-renames HEAD^1 HEAD -- ":(glob)docs/changes/$PR_NUMBER.*.rst")
+          if [[ -z "$fragment" ]]; then
+            echo "::error::Add docs/changes/$PR_NUMBER.<type>.rst (see docs/changes/README.rst) or apply the no-changelog-entry-needed label."
             exit 1
           fi
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+
+      - name: Validate changelog fragments
+        run: |
+          python -m pip install towncrier
+          towncrier check --compare-with HEAD^1
