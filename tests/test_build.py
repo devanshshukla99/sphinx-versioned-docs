@@ -198,7 +198,10 @@ def test_restores_head_after_post_checkout_failure(project: Project, tmp_path: P
     assert not any((tmp_path / "output").iterdir())
 
 
-def test_publish_after_checkouts_with_tracked_output(project: Project, tmp_path: Path) -> None:
+@pytest.mark.parametrize("prebuild", [False, True])
+def test_publish_after_checkouts_with_tracked_output(
+    project: Project, tmp_path: Path, prebuild: bool
+) -> None:
     repo, options = project
     repo.git.checkout("release")
     page = tmp_path / "output" / "release" / "index.html"
@@ -209,7 +212,7 @@ def test_publish_after_checkouts_with_tracked_output(project: Project, tmp_path:
     repo.create_head("other")
     repo.git.checkout("main")
 
-    VersionedDocs({**options, "select_branches": ["release", "other"]})
+    VersionedDocs({**options, "select_branches": ["release", "other"], "prebuild_branches": prebuild})
 
     assert repo.active_branch.name == "main"
     assert not repo.is_dirty()
@@ -415,6 +418,42 @@ def test_rechecks_output_before_writing(project: Project, tmp_path: Path, destin
     assert original.read_text() == "Original"
     assert len(targets) == 2
     assert all(not target.exists() for target in targets)
+
+
+@pytest.mark.parametrize("destination", ["index.html", "release/index.html"])
+def test_rejects_hard_link_before_publishing(project: Project, tmp_path: Path, destination: str) -> None:
+    _, options = project
+    original = tmp_path / "original"
+    original.write_text("Original")
+    output = tmp_path / "output"
+    link = output / destination
+    link.parent.mkdir(parents=True)
+    link.hardlink_to(original)
+
+    assert_build_fails(options)
+
+    assert original.read_text() == "Original"
+    assert not (output / "release" / ".buildinfo").exists()
+
+
+@pytest.mark.parametrize("alias", ["Release", "Release/guide", "INDEX.HTML"])
+def test_rejects_output_alias_before_publishing(
+    project: Project, tmp_path: Path, alias: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo, options = project
+    repo.git.tag("--no-sign", alias, "release")
+    output = tmp_path / "output"
+    # Simulate case-insensitive directory creation on Linux.
+    mkdir = Path.mkdir
+
+    def insensitive_mkdir(path: Path, *args, **kwargs) -> None:
+        if path.is_relative_to(output):
+            path = output / str(path.relative_to(output)).lower()
+        mkdir(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "mkdir", insensitive_mkdir)
+    assert_build_fails({**options, "select_branches": ["release", alias]})
+    assert not (output / "release" / "index.html").exists()
 
 
 def test_branch_tag_collision(project: Project, caplog: pytest.LogCaptureFixture) -> None:

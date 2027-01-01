@@ -55,6 +55,7 @@ def select_versions(
     for version in versions:
         if version.name in available:
             collisions.add(version.name)
+
         available[version.name] = version
 
     selected = {} if include else available.copy()
@@ -173,6 +174,10 @@ class VersionedDocs:
             _fail(f"Invalid version directory: {relative}")
 
         self._check_output_symlinks(self.output_dir / relative)
+
+        if target.is_file() and target.stat().st_nlink > 1:
+            _fail(f"Hard link in output path: {target}")
+
         return target
 
     def _validate_version_path(self, version: Path) -> Path:
@@ -181,6 +186,9 @@ class VersionedDocs:
         for entry in target.rglob("*"):
             if entry.is_symlink():
                 _fail(f"Symlink inside version directory: {entry}")
+
+            if entry.is_file() and entry.stat().st_nlink > 1:
+                _fail(f"Hard link inside version directory: {entry}")
 
             if entry.name == ".buildinfo" and entry.parent != target:
                 _fail(f"Version directory {target} contains existing version {entry.parent}.")
@@ -211,11 +219,27 @@ class VersionedDocs:
             if directory in parents and (path / ".buildinfo").is_file():
                 _fail(f"Existing version directory {path} would contain another version.")
 
-        if Path(self.main_branch) in versions:
+        generate_redirect = self.main_branch in [version.name for version in self._versions_to_build]
+        if generate_redirect:
             redirect = self._validate_destination(Path("index.html"))
 
             if Path("index.html") in directories or redirect.is_dir():
                 _fail(f"The top-level redirect conflicts with a version directory at {redirect}.")
+
+        # Restoring HEAD can remove the output directory if a prebuilt ref tracked it.
+        self._output_root.mkdir(parents=True, exist_ok=True)
+
+        # Let the output filesystem resolve case and Unicode aliases;
+        # Creating children first reserves their parents against later version names.
+        with TemporaryDirectory(dir=self._output_root) as probe:
+            if generate_redirect:
+                (Path(probe) / "index.html").touch()
+
+            for version_path in sorted(versions, key=lambda path: len(path.parts), reverse=True):
+                try:
+                    (Path(probe) / version_path).mkdir(parents=True)
+                except (FileExistsError, NotADirectoryError):
+                    _fail(f"Conflicting output path: {version_path}")
 
     def _generate_top_level_index(self) -> None:
         """Generate a top-level ``index.html`` which redirects to the main-branch version specified
