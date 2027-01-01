@@ -1,57 +1,67 @@
-# Simple workflow for deploying static content to GitHub Pages
 name: Deploy to github-pages
 
 on:
-  # Runs on pushes targeting the default branch
   push:
-    branches: ["main"]
+    branches: [main]
 
-  # Allows you to run this workflow manually from the Actions tab
   workflow_dispatch:
 
-# Sets permissions of the GITHUB_TOKEN to allow deployment to GitHub Pages
 permissions:
   contents: read
-  pages: write
-  id-token: write
-
-# Allow only one concurrent deployment, skipping runs queued between the run in-progress and latest queued.
-# However, do NOT cancel in-progress runs as we want to allow these production deployments to complete.
-concurrency:
-  group: "pages"
-  cancel-in-progress: false
 
 jobs:
-  # Single deploy job since we're just deploying
-  deploy:
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+  build:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
+          persist-credentials: false
+
       - name: Set up Python 3.11
         uses: actions/setup-python@v7
         with:
           python-version: "3.11"
-      - name: Run sphinx-versioned to build docs
+
+      - uses: astral-sh/setup-uv@v10.4.2
+
+      - name: Build theme gallery
+        run: uv run --no-project --with '.[themes]' python tools/build_theme_gallery.py
+
+      - name: Build project documentation
         run: |
           # Historical tags import pkg_resources from their Sphinx conf.py.
-          python -m pip install '.[docs]' 'setuptools<82'
-          sphinx-versioned
+          uv run --no-project --with '.[docs]' --with 'setuptools<82' sphinx-versioned
           # Prebuilds skip broken versions. Require the redirect and a historical release.
           test -s docs/_build/index.html
           test -s docs/_build/v1.4/index.html
-      - name: Setup Pages
-        uses: actions/configure-pages@v3
-      - name: Upload artifact
-        uses: actions/upload-pages-artifact@v1
+          mv _build/theme-gallery docs/_build/main/
+
+      - name: Upload combined site
+        uses: actions/upload-pages-artifact@v3
         with:
-          # Upload entire repository
           path: 'docs/_build/'
+
+  deploy:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+
+    runs-on: ubuntu-latest
+
+    permissions:
+      pages: write
+      id-token: write
+
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
       - name: Deploy to GitHub Pages
         id: deployment
-        uses: actions/deploy-pages@v2
+        uses: actions/deploy-pages@v4
