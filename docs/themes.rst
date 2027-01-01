@@ -33,6 +33,19 @@ This fallback relies on the standard Sphinx ``footer`` template block and may no
 
 Use :option:`--floating-badge` to request the badge across all revisions.
 
+Preview the theme gallery locally
+---------------------------------
+
+Activate your virtual environment and run these commands from the repository root:
+
+.. code-block:: bash
+
+   python -m pip install '.[themes]'
+   python tools/build_theme_gallery.py
+   python -m http.server 8000 --directory _build/theme-gallery
+
+Open ``http://localhost:8000/`` and select a branch to switch themes.
+
 .. _theme gallery: theme-gallery/index.html
 
 .. |Build| image:: https://github.com/devanshshukla99/sphinx-versioned-docs/actions/workflows/main.yml/badge.svg

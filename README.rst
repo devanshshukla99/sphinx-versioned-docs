@@ -22,15 +22,6 @@ Open the `theme gallery`_ and choose a branch in the version selector to see the
    :alt: Sphinx Theme Gallery in the Read the Docs theme with the version selector open to all six branches.
    :target: `theme gallery`_
 
-To preview the gallery locally, run these commands from the repository root in an activated virtual environment:
-
-.. code-block:: bash
-
-   python -m pip install '.[themes]'
-   python tools/build_theme_gallery.py
-   python -m http.server 8000 --directory _build/theme-gallery
-
-
 Features
 ========
 
