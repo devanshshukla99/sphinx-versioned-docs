@@ -1,3 +1,41 @@
+.injected .rst-versions .rst-current-version {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.injected .rst-versions .rst-current-version::before,
+.injected .rst-versions .rst-current-version::after {
+    content: none;
+}
+
+.injected .rst-versions.rst-badge .rst-current-version {
+    height: 45px;
+    padding: 0 14px;
+}
+
+.rst-current-version .fa-code-branch {
+    flex: 0 0 16px;
+    height: 18px;
+    color: #888;
+}
+
+.rst-version-label {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.rst-version-caret {
+    margin-left: auto;
+    border-inline: 6px solid transparent;
+    border-top: 6px solid #888;
+}
+
+.rst-versions.shift-up .rst-version-caret {
+    transform: rotate(180deg);
+}
+
 .rst-versions.rst-badge {
     display: block;
     bottom: 50px;

@@ -213,7 +213,9 @@ def test_publish_after_checkouts_with_tracked_output(project: Project, tmp_path:
 
     assert repo.active_branch.name == "main"
     assert not repo.is_dirty()
-    assert "Other versions" in page.read_text(encoding="utf-8")
+    selector = parse_html(page).select_one(".rst-current-version")
+    assert selector is not None
+    assert selector.get_text(strip=True) == "release"
     assert (tmp_path / "output" / "other" / "index.html").is_file()
 
 
