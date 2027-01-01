@@ -12,12 +12,23 @@ Build and self-host versioned Sphinx documentation from Git branches and tags.
 
 The resulting static HTML can be hosted on GitHub Pages, GitLab Pages or any other static web hosting service.
 
-sphinx-versioned-docs in action!
---------------------------------
+Theme gallery
+=============
+
+Open the `theme gallery`_ and choose a branch in the version selector to see the same Sphinx project in a different theme.
 
 .. image:: docs/_static/sample_sphinx_rtd_theme.png
-  :width: 800
-  :alt: sphinx-rtd-theme with a version selector menu
+   :width: 800
+   :alt: Sphinx Theme Gallery in the Read the Docs theme with the version selector open to all six branches.
+   :target: `theme gallery`_
+
+To preview the gallery locally, run these commands from the repository root in an activated virtual environment:
+
+.. code-block:: bash
+
+   python -m pip install '.[themes]'
+   python tools/build_theme_gallery.py
+   python -m http.server 8000 --directory _build/theme-gallery
 
 
 Features
@@ -120,4 +131,5 @@ This project originated as a fork of `Smile-SA/sphinx-versions <https://github.c
    :target: https://anaconda.org/conda-forge/sphinx-versioned-docs/
    :alt: Anaconda - Downloads
 
+.. _theme gallery: https://devanshshukla99.github.io/sphinx-versioned-docs/main/theme-gallery/
 .. _documentation: https://sphinx-versioned-docs.readthedocs.io/en/latest/
