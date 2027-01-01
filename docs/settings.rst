@@ -25,7 +25,7 @@ Currently, only the ``sv_project_url`` can be set via the ``conf.py``. More opti
 Command Line Arguments
 ======================
 
-These command line options must be specified when executing the ``sphinx-versioned`` command.
+Relative paths for ``--git-root``, ``--output``, and ``--local-conf`` are relative to ``--chdir`` or the current working directory.
 
 .. option:: -c <directory>, --chdir <directory>
 
@@ -41,15 +41,15 @@ These command line options must be specified when executing the ``sphinx-version
 
 .. option:: --local-conf <directory>
 
-    Path to the ``conf.py`` for ``sphinx-versioned``. Default is ``conf.py`` at the current working directory.
+    Path to the Sphinx configuration file or its directory. Defaults to ``docs/conf.py``.
 
 .. option:: --reset-intersphinx
 
-    Resets intersphinx mapping; acts as a patch for issue `#17 <https://github.com/devanshshukla99/sphinx-versioned-docs/issues/17>`__. Default is `False`.
+    Resets intersphinx mappings and disables prebuild. This acts as a patch for issue `#17 <https://github.com/devanshshukla99/sphinx-versioned-docs/issues/17>`__. Default is `False`.
 
-.. option:: --sphinx-compability
+.. option:: --sphinx-compatibility
 
-    Adds compatibility for older sphinx versions by monkey patching certain functions. Default is `False`.
+    Support legacy extensions that call ``app.add_stylesheet()``.
 
 .. option:: --prebuild, --no-prebuild
 
@@ -67,27 +67,31 @@ These command line options must be specified when executing the ``sphinx-version
 
 .. option:: -m <branch name>, --main-branch <branch name>
 
-    Specify the main-branch to which the top-level ``index.html`` redirects to. Default is ``main``.
+    Choose the redirect target for the top-level ``index.html``. The default is ``main`` or, with ``--force``, the active branch.
 
 .. option:: --floating-badge, --badge
 
     Turns the version selector menu into a floating badge. Default is `False`.
 
-.. option:: --quite, --no-quite
+.. option:: --quiet, --no-quiet
 
-    Silents the output from `sphinx`. Use `--no-quite` to get complete-output from `sphinx`. Default is `True`.
+    Suppress Sphinx output by default. Use ``--no-quiet`` to show build output.
 
 .. option:: -v, --verbose
 
-    Pass ``-vv`` directly to Sphinx for verbose output. Default is `False`.
+    Pass ``-vv`` directly to Sphinx for verbose output. Overrides ``--quiet``.
 
-.. option:: -log <level>, --log <level>
+.. option:: --log-level <level>
 
     Set the logging level to ``debug``, ``info`` (default), ``warning``, ``error``, or ``critical``.
 
 .. option:: --force
 
     Force branch selection. Use this option to build detached head/commits. Default is `False`.
+
+.. option:: --version
+
+    Print the installed package version and exit.
 
 .. option:: --help
 

@@ -75,7 +75,7 @@ After the build has succeeded, your docs should be available in ``<output direct
 
 .. note::
 
-    Use ``--no-quite`` option to get output from the sphinx builder, adjust verbosity using ``-v``
+    Use ``--no-quiet`` option to get output from the sphinx builder, adjust verbosity using ``-v``
 
 ---------------------------
 
