@@ -1,19 +1,32 @@
 """Interface with Sphinx."""
 
-import logging
-import os
-from dataclasses import dataclass, field
+import shutil
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
 
-from sphinx.jinja2glue import SphinxFileSystemLoader
+from docutils.nodes import document
+from sphinx.application import Sphinx
+from sphinx.config import Config
+from sphinx.util import logging
 from sphinx.util.fileutil import copy_asset_file
 
 from sphinx_versioned._version import __version__
 from sphinx_versioned.versions import BuiltVersions
 
+PACKAGE_DIR = Path(__file__).parent
 log = logging.getLogger(__name__)
 
 
-STATIC_DIR = os.path.join(os.path.dirname(__file__), "_static")
+def prepare_assets(repo_root: Path, staging: Path) -> Path:
+    """Keep the selector available when a checkout replaces an editable installation."""
+    if not PACKAGE_DIR.resolve().is_relative_to(repo_root.resolve()):
+        return PACKAGE_DIR
+
+    for name in ("_templates", "_static"):
+        shutil.copytree(PACKAGE_DIR / name, staging / name)
+
+    return staging
 
 
 @dataclass
@@ -30,74 +43,72 @@ class EventHandlers:
         Reset intersphinx mapping after each build.
     floating_badge : :class:`bool`
         Turns the version selector menu into a floating badge.
-    assets_to_copy : :class:`set`
-        Assets to copy to the output directory.
+    assets_dir : :class:`pathlib.Path`
+        Directory containing the selector templates and static files.
     """
 
     current_version: str | None = None
     versions: BuiltVersions | None = None
     reset_intersphinx_mapping: bool = False
     floating_badge: bool = False
-    assets_to_copy: set[str] = field(default_factory=set)
+    assets_dir: Path = PACKAGE_DIR
 
-    # Themes which do not require the additional `_rtd_versions.js` script file.
-    _FLYOUT_NOSCRIPT_THEMES = ("sphinx_rtd_theme",)
+    def config_inited(self, app: Sphinx, config: Config) -> None:
+        """Give the packaged versions.html precedence over project and theme templates."""
+        templates = str(self.assets_dir / "_templates")
+        config.templates_path = [templates] + [path for path in config.templates_path if path != templates]
 
-    def builder_inited(self, app) -> None:
+    def builder_inited(self, app: Sphinx) -> None:
         """Update the Sphinx builder.
 
+        Register the selector after project static files and check for later overwrites.
+
         Parameters
         ----------
         app : :class:`sphinx.application.Sphinx`
             Sphinx application object.
         """
-        # Add this extension's _templates directory to Sphinx.
-        templates_dir = os.path.join(os.path.dirname(__file__), "_templates")
-        log.debug("Templates dir: %s", templates_dir)
-        if app.builder.name != "latex":
-            app.builder.templates.pathchain.insert(0, templates_dir)
-            app.builder.templates.loaders.insert(0, SphinxFileSystemLoader(templates_dir))
-            app.builder.templates.templatepathlen += 1
+        if app.builder.format != "html":
+            log.info("Skipping version selector assets for %s output", app.builder.format)
+            return
 
-        log.info("Theme: %s", app.config.html_theme)
-
-        # Add css properties to bold currently-active branch/tag
+        assets = ["_rst_properties.css"]
         app.add_css_file("_rst_properties.css")
-        self.assets_to_copy.add("_rst_properties.css")
 
-        # Insert flyout script
-        if app.config.html_theme not in self._FLYOUT_NOSCRIPT_THEMES:
+        # The Read the Docs theme provides its own flyout.
+        if app.config.html_theme != "sphinx_rtd_theme":
             app.add_js_file("_rtd_versions.js")
             app.add_css_file("badge_only.css")
-            self.assets_to_copy.add("_rtd_versions.js")
-            self.assets_to_copy.add("badge_only.css")
-            self.assets_to_copy.add("fontawesome-webfont.woff")
+            assets.extend(["_rtd_versions.js", "badge_only.css", "fontawesome-webfont.woff"])
 
-    def builder_finished_tasks(self, app, exc) -> None:
-        """Method to execute tasks after the sphinx builder is finished.
+        static = self.assets_dir / "_static"
+        app.config.html_static_path = [*app.config.html_static_path, *(str(static / name) for name in assets)]
 
-        Parameters
-        ----------
-        app : :class:`sphinx.application.Sphinx`
-            Sphinx application object.
-        exc : :class:`Exception`
-            Exception.
-        """
-        if self.reset_intersphinx_mapping:
-            log.debug("Reset intersphinx mappings")
-            for key, value in app.config.intersphinx_mapping.values():
-                app.config.intersphinx_mapping[key] = value
-            log.debug(app.config.intersphinx_mapping)
+        def check_assets(app: Sphinx, exc: Exception | None) -> None:
+            # Sphinx skips identical files and warns if html_extra_path replaced an asset.
+            if exc is not None:
+                return
 
-        if app.builder.format == "html" and not exc:
-            staticdir = os.path.join(app.builder.outdir, "_static")
+            for name in assets:
+                copy_asset_file(static / name, app.outdir / "_static" / name)
 
-            for asset in self.assets_to_copy:
-                copy_asset_file(f"{STATIC_DIR}/{asset}", staticdir)
-                log.debug("copying `%s`: %s/%s to %s", asset, STATIC_DIR, asset, staticdir)
+        app.connect("build-finished", check_assets, priority=900)
 
-    def html_page_context(self, app, pagename, templatename, context, doctree) -> None:
-        """Update the Jinja2 HTML context, exposes the Versions class instance to it.
+    def restore_intersphinx_mapping(self, app: Sphinx, exc: Exception | None) -> None:
+        """Restore legacy intersphinx mappings after the build."""
+        mapping = getattr(app.config, "intersphinx_mapping", None)
+        if mapping:
+            mapping.update(dict(mapping.values()))
+
+    def html_page_context(
+        self,
+        app: Sphinx,
+        pagename: str,
+        templatename: str,
+        context: dict[str, Any],
+        doctree: document | None,
+    ) -> None:
+        """Add version navigation to the theme footer or sidebar.
 
         Parameters
         ----------
@@ -106,32 +117,30 @@ class EventHandlers:
         pagename : :class:`str`
             Name of the page being rendered (without .html or any file extension).
         templatename : :class:`str`
-            Page name with .html.
+            Name of the template used to render the page.
         context : :class:`dict`
             Jinja2 HTML context.
-        doctree : :class:`docutils.nodes.document`
+        doctree : :class:`docutils.nodes.document` or None
             Tree of docutils nodes.
         """
-        # If there's a footer element within the theme, then use it for the injected version selector menu,
         if context.get("theme_footer_start"):
             context["theme_footer_start"] += ", versions"
-        # otherwise append it to the sidebars.
         else:
             context["sidebars"].append("versions.html")
 
-        # Update Jinja2 context.
-        context["current_version"] = self.current_version
-        context["project_url"] = app.config.sv_project_url
-        context["versions"] = self.versions
-        context["floating_badge"] = self.floating_badge
-
-        # Relative path to master_doc
-        relpath = (pagename.count("/")) * "../"
-        context["relpath"] = relpath
+        context.update(
+            current_version=self.current_version,
+            project_url=app.config.sv_project_url,
+            versions=self.versions,
+            floating_badge=self.floating_badge,
+            relpath="../" * pagename.count("/"),
+        )
 
 
-def setup(app) -> dict:
+def setup(app: Sphinx) -> dict[str, str]:
     """Called by Sphinx during phase 0 (initialization).
+
+    Register the version selector and its Sphinx event handlers.
 
     Parameters
     ----------
@@ -142,15 +151,15 @@ def setup(app) -> dict:
     -------
     extension version : :class:`dict`
     """
-    # Needed for banner.
-    if not app.config.html_static_path:
-        app.config.html_static_path.append(STATIC_DIR)
-
-    # Tell Sphinx which config values can be set by the user.
     app.add_config_value("sv_project_url", None, "html")
 
     handlers = getattr(app.config, "versioned_handlers", None) or EventHandlers()
+
+    app.connect("config-inited", handlers.config_inited)
     app.connect("builder-inited", handlers.builder_inited)
     app.connect("html-page-context", handlers.html_page_context)
-    app.connect("build-finished", handlers.builder_finished_tasks)
+
+    if handlers.reset_intersphinx_mapping:
+        app.connect("build-finished", handlers.restore_intersphinx_mapping)
+
     return {"version": __version__}

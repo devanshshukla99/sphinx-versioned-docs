@@ -7,6 +7,7 @@ from collections.abc import Generator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import quote
 
 import git
 
@@ -32,15 +33,31 @@ class PseudoBranch:
 Version = git.Reference | PseudoBranch
 
 
-class BuiltVersions:
-    """Group relative navigation links by tag and branch, including detached commits as branches."""
+def version_index_url(name: str) -> str:
+    """Encode the Git ref as a URL path, preserving nested directories."""
+    return quote((Path(name) / "index.html").as_posix(), safe="/")
 
-    def __init__(self, versions: list[Version]) -> None:
+
+class BuiltVersions:
+    """Handles versions to build.
+
+    Group relative navigation links by tag and branch, including detached commits as branches.
+
+    Parameters
+    ----------
+    versions : :class:`list`
+        Versions to be built.
+    current_version : :class:`str`
+        Name of the version being built, used to calculate relative links.
+    """
+
+    def __init__(self, versions: list[Version], current_version: str = "") -> None:
         self.branches: dict[str, str] = {}
         self.tags: dict[str, str] = {}
+        output_root = "../" * max(1, len(Path(current_version).parts))
         for version in versions:
             links = self.tags if isinstance(version, git.TagReference) else self.branches
-            links[version.name] = f"../{version.name}/index.html"
+            links[version.name] = output_root + version_index_url(version.name)
 
 
 class GitVersions:

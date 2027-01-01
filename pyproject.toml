@@ -67,8 +67,6 @@ include = ["sphinx_versioned", "sphinx_versioned.*"]
 sphinx_versioned = ["_static/*.js", "_static/*.css", "_static/*.woff", "_templates/*.html"]
 
 [tool.pytest.ini_options]
-norecursedirs = [".tox", "*.egg-info"]
-minversion = "4.6"
 testpaths = ["tests"]
 
 [tool.coverage.run]

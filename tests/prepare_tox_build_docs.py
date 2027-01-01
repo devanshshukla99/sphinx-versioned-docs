@@ -4,7 +4,7 @@ import sys
 import git
 
 
-def main(path: str):
+def main(path: str) -> bool:
     try:
         repo = git.Repo(path)
         print("Found existing repo...")

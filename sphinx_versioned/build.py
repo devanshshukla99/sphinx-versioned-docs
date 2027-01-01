@@ -12,8 +12,8 @@ from sphinx.cmd.build import build_main
 from sphinx.errors import SphinxError
 
 from sphinx_versioned.lib import sphinx_environment
-from sphinx_versioned.sphinx_ import EventHandlers
-from sphinx_versioned.versions import BuiltVersions, GitVersions, PseudoBranch, Version
+from sphinx_versioned.sphinx_ import EventHandlers, prepare_assets
+from sphinx_versioned.versions import BuiltVersions, GitVersions, PseudoBranch, Version, version_index_url
 
 log = logging.getLogger(__name__)
 
@@ -245,23 +245,16 @@ class VersionedDocs:
         """Generate a top-level ``index.html`` which redirects to the main-branch version specified
         via ``main_branch``.
         """
-        if self.main_branch not in [x.name for x in self._built_version]:
-            log.critical(
-                f"main branch `{self.main_branch}` not found!! / not building `{self.main_branch}`; "
-                "top-level `index.html` will not be generated!"
-            )
+        if not any(version.name == self.main_branch for version in self._built_version):
+            log.critical("Skipping top-level index.html because %s was not built.", self.main_branch)
             return
 
-        log.info("main branch: `%s`; generating top-level `index.html`", self.main_branch)
-        with open(self._validate_destination(Path("index.html")), "w") as findex:
-            findex.write(f"""
-                <!DOCTYPE html>
-                <html>
-                <head>
-                <meta http-equiv="refresh" content="0; url =
-                {self.main_branch}/index.html" />
-                </head>
-            """)
+        redirect = self._validate_destination(Path("index.html"))
+        url = version_index_url(self.main_branch)
+        redirect.write_text(
+            f'<!DOCTYPE html>\n<meta http-equiv="refresh" content="0; url = {url}">\n',
+            encoding="utf-8",
+        )
 
     def _build(self, name: str, target: str, handlers: EventHandlers | None = None) -> None:
         """Internal build method which carries out the pre-build or build
@@ -336,14 +329,16 @@ class VersionedDocs:
         self._built_version: list[Version] = []
 
         with TemporaryDirectory(suffix="sphinx_versioned") as staging:
+            assets_dir = prepare_assets(Path(self.versions.repo.working_dir), Path(staging))
             outputs = [(version, mkdtemp(dir=staging)) for version in self._versions_to_build]
             for version, target in outputs:
                 log.info("Building %s", version.name)
                 handlers = EventHandlers(
                     current_version=version.name,
-                    versions=BuiltVersions(self._versions_to_build),
+                    versions=BuiltVersions(self._versions_to_build, current_version=version.name),
                     reset_intersphinx_mapping=self.config.get("reset_intersphinx_mapping", False),
                     floating_badge=self.config.get("floating_badge", False),
+                    assets_dir=assets_dir,
                 )
                 try:
                     self._build(version.name, target, handlers)

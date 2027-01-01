@@ -3,14 +3,14 @@ import shutil
 from pathlib import Path
 
 
-def main(path: str):
+def main(path: str | Path) -> bool:
     """
     Method to cleanup `.git` and `docs` directory for setting up testing infrastructure.
 
     path : `str`
         CWD.
     """
-    path: Path = Path(path)
+    path = Path(path)
 
     if (path / ".git").exists():
         shutil.rmtree(path / ".git")
