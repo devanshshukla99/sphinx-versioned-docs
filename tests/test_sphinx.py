@@ -46,6 +46,28 @@ def test_template_precedence(tmp_path: Path) -> None:
     assert label and label.get_text(strip=True) == "main"
 
 
+@pytest.mark.parametrize("configured", [False, True])
+@pytest.mark.parametrize("included", [False, True])
+def test_pydata_switcher(tmp_path: Path, configured: bool, included: bool) -> None:
+    pytest.importorskip("pydata_sphinx_theme")
+    options: dict[str, object] = {"check_switcher": False}
+
+    if configured:
+        options["switcher"] = {"json_url": "_static/versions.json", "version_match": "main"}
+
+    if included:
+        options["navbar_start"] = ["version-switcher"]
+
+    output = build_docs(
+        tmp_path,
+        config=f"html_theme = 'pydata_sphinx_theme'\nhtml_theme_options = {options!r}",
+    )
+    page = BeautifulSoup((output / "index.html").read_text(), "html.parser")
+
+    for slot in (".navbar-header-items__end", ".sidebar-header-items__end"):
+        assert len(page.select(f"{slot} details.svd-pydata")) == int(not (configured and included))
+
+
 def build_theme_revisions(tmp_path: Path, theme: str, floating: bool) -> Path:
     config = f"html_theme = {theme!r}"
     if theme == "pydata_sphinx_theme":

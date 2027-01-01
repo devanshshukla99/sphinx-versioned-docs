@@ -31,6 +31,24 @@ THEME_HOOKS = {
 }
 
 
+PYDATA_LAYOUT_SLOTS = (
+    "theme_navbar_start",
+    "theme_navbar_center",
+    "theme_navbar_persistent",
+    "theme_navbar_end",
+    "theme_article_header_start",
+    "theme_article_header_end",
+    "theme_article_footer_items",
+    "theme_content_footer_items",
+    "theme_footer_start",
+    "theme_footer_center",
+    "theme_footer_end",
+    "theme_primary_sidebar_end",
+    "sidebars",
+    "secondary_sidebar_items",
+)
+
+
 def prepare_assets(repo_root: Path, staging: Path) -> Path:
     """Keep the selector available when a checkout replaces an editable installation."""
     if not PACKAGE_DIR.resolve().is_relative_to(repo_root.resolve()):
@@ -156,7 +174,16 @@ class EventHandlers:
         items: list[str]
         if hook == "theme_navbar_end":
             items = context.get(hook) or []
-            if not context.get("theme_switcher") and "version-switcher.html" not in items:
+            # PyData normalizes component names before this handler runs.
+            native_switcher = context.get("theme_switcher") and any(
+                "version-switcher.html" in (context.get(slot) or []) for slot in PYDATA_LAYOUT_SLOTS
+            )
+            if native_switcher:
+                log.info(
+                    "Skipping generated selector on %s because the native PyData version switcher takes precedence",
+                    pagename,
+                )
+            else:
                 context[hook] = [*items, "svd-pydata.html"]
 
         elif hook == "sidebars":
