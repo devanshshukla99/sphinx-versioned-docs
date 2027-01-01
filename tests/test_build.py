@@ -311,6 +311,28 @@ def create_symlink(link: Path, target: Path) -> None:
         pytest.skip("Creating symlinks requires additional privileges")
 
 
+@pytest.mark.parametrize("destination", ["output", "output/nested"])
+def test_rejects_preexisting_output_symlink(project: Project, tmp_path: Path, destination: str) -> None:
+    _, options = project
+    external = tmp_path / "external"
+    external.mkdir()
+    create_symlink(tmp_path / "output", external)
+
+    assert_build_fails({**options, "output_dir": tmp_path / destination})
+
+    assert not any(external.iterdir())
+
+
+def test_rejects_dangling_output_symlink(project: Project, tmp_path: Path) -> None:
+    _, options = project
+    external = tmp_path / "missing"
+    create_symlink(tmp_path / "output", external)
+
+    assert_build_fails(options)
+
+    assert not external.exists()
+
+
 def test_rejects_version_symlink_outside_output(project: Project, tmp_path: Path) -> None:
     repo, options = project
     repo.create_head("feature/guide", "release")

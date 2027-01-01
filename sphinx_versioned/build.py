@@ -147,6 +147,7 @@ class VersionedDocs:
             self.versions = GitVersions(self.config["git_root"], self.force_branches)
 
         self.output_dir = base / self.config["output_dir"]
+        self._check_output_symlinks(self.output_dir)
         self.output_dir.mkdir(parents=True, exist_ok=True)
         self._output_root = self.output_dir.resolve()
 
@@ -155,6 +156,11 @@ class VersionedDocs:
             self.local_conf /= "conf.py"
         if not self.local_conf.exists():
             raise FileNotFoundError(f"conf.py not found at {self.local_conf.parent}")
+
+    @staticmethod
+    def _check_output_symlinks(path: Path) -> None:
+        if path.is_symlink() or any(parent.is_symlink() for parent in path.parents):
+            _fail(f"Symlink in output path: {path}")
 
     def _validate_destination(self, relative: Path) -> Path:
         """Check the original output root and every component of the destination."""
@@ -166,8 +172,7 @@ class VersionedDocs:
         if relative.is_absolute() or ".." in relative.parts or root not in target.resolve().parents:
             _fail(f"Invalid version directory: {relative}")
 
-        if target.is_symlink() or any((root / parent).is_symlink() for parent in relative.parents):
-            _fail(f"Symlink in output path: {target}")
+        self._check_output_symlinks(self.output_dir / relative)
         return target
 
     def _validate_version_path(self, version: Path) -> Path:
@@ -176,8 +181,10 @@ class VersionedDocs:
         for entry in target.rglob("*"):
             if entry.is_symlink():
                 _fail(f"Symlink inside version directory: {entry}")
+
             if entry.name == ".buildinfo" and entry.parent != target:
                 _fail(f"Version directory {target} contains existing version {entry.parent}.")
+
         return target
 
     def _validate_output_paths(self) -> None:
@@ -187,6 +194,7 @@ class VersionedDocs:
             path = Path(version.name)
             if path in versions:
                 _fail(f"Multiple versions share the same output directory: {path}")
+
             self._validate_version_path(path)
             versions.add(path)
 
@@ -199,11 +207,13 @@ class VersionedDocs:
             path = self._output_root / directory
             if path.exists() and not path.is_dir():
                 _fail(f"Cannot create a version directory because {path} is a file.")
+
             if directory in parents and (path / ".buildinfo").is_file():
                 _fail(f"Existing version directory {path} would contain another version.")
 
         if Path(self.main_branch) in versions:
             redirect = self._validate_destination(Path("index.html"))
+
             if Path("index.html") in directories or redirect.is_dir():
                 _fail(f"The top-level redirect conflicts with a version directory at {redirect}.")
 
