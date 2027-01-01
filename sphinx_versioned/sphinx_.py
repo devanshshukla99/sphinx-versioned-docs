@@ -73,13 +73,11 @@ class EventHandlers:
             return
 
         assets = ["_rst_properties.css"]
-        app.add_css_file("_rst_properties.css")
-
-        # The Read the Docs theme provides its own flyout.
         if app.config.html_theme != "sphinx_rtd_theme":
-            app.add_js_file("_rtd_versions.js")
-            app.add_css_file("badge_only.css")
-            assets.extend(["_rtd_versions.js", "badge_only.css", "fontawesome-webfont.woff"])
+            assets.insert(0, "badge_only.css")
+
+        for name in assets:
+            app.add_css_file(name)
 
         static = self.assets_dir / "_static"
         app.config.html_static_path = [*app.config.html_static_path, *(str(static / name) for name in assets)]

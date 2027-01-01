@@ -64,7 +64,7 @@ version_file = "sphinx_versioned/_version.py"
 include = ["sphinx_versioned", "sphinx_versioned.*"]
 
 [tool.setuptools.package-data]
-sphinx_versioned = ["_static/*.js", "_static/*.css", "_static/*.woff", "_templates/*.html"]
+sphinx_versioned = ["_static/*.css", "_templates/*.html"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

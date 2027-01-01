@@ -1,6 +1,7 @@
 .injected .rst-versions .rst-current-version {
     display: flex;
     align-items: center;
+    gap: 8px;
 }
 
 .injected .rst-versions .rst-current-version::before,
@@ -9,63 +10,62 @@
 }
 
 .injected .rst-versions.rst-badge .rst-current-version {
-    position: relative;
+    box-sizing: border-box;
     height: auto;
-    font-size: 14.4px;
-    line-height: 19px;
-    padding: 13px 26px 13px 14px;
-    background-color: #272525;
-    color: #27ae60;
+    min-height: 45px;
+    line-height: 1.4;
+    padding: 8px 14px;
 }
 
-.injected .rst-versions.rst-badge .rst-version-caret {
-    position: absolute;
-    right: 14px;
-    top: 50%;
-    margin-top: -3px;
+.rst-current-version:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: -2px;
 }
 
-.rst-current-version .fa-code-branch {
-    flex: 0 0 16px;
+.svd-branch-icon {
+    flex-shrink: 0;
     width: 16px;
     height: 18px;
-    color: #fcfcfc;
+    color: #888;
 }
 
-.rst-version-label {
-    margin-inline: 8px;
+.svd-version-label {
+    min-width: 0;
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
 }
 
-.rst-version-caret {
-    flex: none;
-    width: 0;
-    height: 0;
-    margin-left: auto;
+.svd-version-caret {
+    flex-shrink: 0;
+    margin-inline-start: auto;
     border-inline: 6px solid transparent;
-    border-top: 6px solid #808080;
+    border-top: 6px solid currentColor;
 }
 
-.rst-versions.shift-up .rst-version-caret {
+.rst-versions[open] .svd-version-caret {
     transform: rotate(180deg);
 }
 
-.rst-versions.rst-badge {
+.injected .rst-versions.rst-badge {
     display: block;
-    bottom: 50px;
-    /* Workaround for mkdocs which set a specific height for this element */
-    height: auto;
+    inline-size: max-content;
+    min-inline-size: min(124px, calc(100vw - 40px));
+    inset-block-end: 50px;
+    block-size: auto;
+    max-inline-size: min(300px, calc(100vw - 40px));
+    max-block-size: calc(100vh - 60px);
+    overflow-wrap: anywhere;
 }
 
-.rst-versions.shift-up {
+.rst-versions[open] {
     height: auto;
     max-height: 100%;
     overflow-y: auto;
 }
 
-.rst-other-versions {
+.rst-versions[open] .rst-other-versions {
+    display: block;
     text-align: left;
 }
 
@@ -77,10 +77,10 @@
     margin: 0;
 }
 
-.rtd-current-item {
+.rst-other-versions a[aria-current="true"] {
     font-weight: bold;
 }
 
 .rst-content .line-block {
-    margin-bottom: 24px
+    margin-bottom: 24px;
 }

@@ -38,7 +38,7 @@ def test_template_precedence(tmp_path: Path) -> None:
 
     assert "Project sidebar" in page
     assert "Conflicting selector" not in page
-    label = BeautifulSoup(page, "html.parser").select_one(".rst-version-label")
+    label = BeautifulSoup(page, "html.parser").select_one("details.rst-versions > summary .svd-version-label")
     assert label and label.get_text(strip=True) == "main"
 
 
@@ -54,13 +54,15 @@ def test_theme_assets(tmp_path: Path, theme: str) -> None:
     assert page.select_one('link[href*="_rst_properties.css"]')
     assert (static / "_rst_properties.css").is_file()
 
-    needs_flyout = theme == "alabaster"
+    assert page.select_one('details.rst-versions a[aria-current="true"]').get_text() == "main"
+    assert not page.select_one('script[src*="_rtd_versions.js"]')
+    assert not (static / "fontawesome-webfont.woff").exists()
 
-    assert bool(page.select_one('script[src*="_rtd_versions.js"]')) == needs_flyout
-    assert bool(page.select_one('link[href*="badge_only.css"]')) == needs_flyout
-
-    for name in ("_rtd_versions.js", "badge_only.css", "fontawesome-webfont.woff"):
-        assert (static / name).is_file() == needs_flyout
+    badge_css = page.select_one('link[href*="badge_only.css"]')
+    assert bool(badge_css) == (theme == "alabaster")
+    assert (static / "badge_only.css").is_file() == (theme == "alabaster")
+    if badge_css:
+        assert badge_css.find_next("link", href=lambda href: href and "_rst_properties.css" in href)
 
 
 def test_text_build(tmp_path: Path) -> None:
