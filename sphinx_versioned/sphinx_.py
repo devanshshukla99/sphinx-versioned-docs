@@ -17,6 +17,19 @@ from sphinx_versioned.versions import BuiltVersions
 PACKAGE_DIR = Path(__file__).parent
 log = logging.getLogger(__name__)
 
+# Read the Docs includes versions.html directly. Other themes expose component
+# lists in the page context or a Jinja footer block.
+THEME_HOOKS = {
+    "alabaster": "sidebars",
+    "furo": "sidebars",
+    "pydata_sphinx_theme": "theme_navbar_end",
+    "shibuya": "sidebars",
+    "sphinx_book_theme": "sidebars",
+    "sphinx_immaterial": "footer",
+    "sphinx_rtd_theme": "versions",
+    "sphinxawesome_theme": "sidebars",
+}
+
 
 def prepare_assets(repo_root: Path, staging: Path) -> Path:
     """Keep the selector available when a checkout replaces an editable installation."""
@@ -54,9 +67,18 @@ class EventHandlers:
     assets_dir: Path = PACKAGE_DIR
 
     def config_inited(self, app: Sphinx, config: Config) -> None:
-        """Give the packaged versions.html precedence over project and theme templates."""
-        templates = str(self.assets_dir / "_templates")
-        config.templates_path = [templates] + [path for path in config.templates_path if path != templates]
+        """Reserve the versions.html override for the Read the Docs theme."""
+        templates = self.assets_dir / "_templates"
+        config.templates_path = [*config.templates_path, str(templates)]
+        if config.html_theme == "sphinx_rtd_theme":
+            config.templates_path.insert(0, str(templates / "rtd"))
+
+    def _placement(self, app: Sphinx) -> str:
+        """Read the Docs supports both selector styles in its versions slot."""
+        hook = THEME_HOOKS.get(app.config.html_theme, "badge")
+        if self.floating_badge and hook != "versions":
+            return "badge"
+        return hook
 
     def builder_inited(self, app: Sphinx) -> None:
         """Update the Sphinx builder.
@@ -73,7 +95,7 @@ class EventHandlers:
             return
 
         assets = ["_rst_properties.css"]
-        if app.config.html_theme != "sphinx_rtd_theme":
+        if self._placement(app) == "badge":
             assets.insert(0, "badge_only.css")
 
         for name in assets:
@@ -105,7 +127,7 @@ class EventHandlers:
         templatename: str,
         context: dict[str, Any],
         doctree: document | None,
-    ) -> None:
+    ) -> str | None:
         """Add version navigation to the theme footer or sidebar.
 
         Parameters
@@ -121,18 +143,30 @@ class EventHandlers:
         doctree : :class:`docutils.nodes.document` or None
             Tree of docutils nodes.
         """
-        if context.get("theme_footer_start"):
-            context["theme_footer_start"] += ", versions"
-        else:
-            context["sidebars"].append("versions.html")
-
+        hook = self._placement(app)
         context.update(
-            current_version=self.current_version,
-            project_url=app.config.sv_project_url,
-            versions=self.versions,
-            floating_badge=self.floating_badge,
-            relpath="../" * pagename.count("/"),
+            svd_current_version=self.current_version,
+            svd_project_url=app.config.sv_project_url,
+            svd_versions=self.versions,
+            svd_floating_badge=self.floating_badge or hook == "badge",
+            svd_integrated=hook not in {"badge", "versions"},
+            svd_relpath="../" * pagename.count("/"),
         )
+
+        items: list[str]
+        if hook == "theme_navbar_end":
+            items = context.get(hook) or []
+            if not context.get("theme_switcher") and "version-switcher.html" not in items:
+                context[hook] = [*items, "svd-pydata.html"]
+
+        elif hook == "sidebars":
+            context[hook] = [*(context.get(hook) or []), "svd-selector.html"]
+
+        elif hook != "versions":
+            context["svd_parent"] = templatename
+            return "svd-footer.html"
+
+        return None
 
 
 def setup(app: Sphinx) -> dict[str, str]:
@@ -155,7 +189,7 @@ def setup(app: Sphinx) -> dict[str, str]:
 
     app.connect("config-inited", handlers.config_inited)
     app.connect("builder-inited", handlers.builder_inited)
-    app.connect("html-page-context", handlers.html_page_context)
+    app.connect("html-page-context", handlers.html_page_context, priority=900)
 
     if handlers.reset_intersphinx_mapping:
         app.connect("build-finished", handlers.restore_intersphinx_mapping)

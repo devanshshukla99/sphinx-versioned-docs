@@ -1,0 +1,11 @@
+{% extends svd_parent %}
+{% block footer %}
+  {% if svd_integrated %}
+    <div class="md-grid svd-footer">
+      {% include "svd-selector.html" %}
+    </div>
+  {% else %}
+    {% include "svd-selector.html" %}
+  {% endif %}
+  {{ super() }}
+{% endblock %}

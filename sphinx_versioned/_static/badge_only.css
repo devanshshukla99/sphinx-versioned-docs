@@ -1,51 +1,28 @@
-.rst-versions {
-    position: fixed;
-    bottom: 0;
-    left: 0;
-    width: min(300px, 100vw);
-    color: #fcfcfc;
-    background: #1f1d1d;
-    font-family: "Lato", "proxima-nova", "Helvetica Neue", Arial, sans-serif;
-    z-index: 400
-}
-
-.rst-versions a {
-    color: #2980B9;
-    text-decoration: none
-}
-
-.rst-versions .rst-current-version {
-    padding: 12px;
-    background-color: #272525;
-    display: block;
-    text-align: right;
-    font-size: 90%;
-    cursor: pointer;
-    color: #27AE60;
-}
-
-.rst-versions .rst-other-versions {
-    font-size: 90%;
-    padding: 12px;
-    color: gray;
-    display: none
-}
-
-.rst-versions .rst-other-versions dd {
-    display: inline-block;
-    margin: 0
-}
-
-.rst-versions .rst-other-versions dd a {
-    display: inline-block;
-    padding: 6px;
-    color: #fcfcfc
-}
-
+/* Floating fallback for themes without Read the Docs' versions component. */
 .rst-versions.rst-badge {
-    width: auto;
-    bottom: 50px;
-    right: 20px;
-    left: auto;
-    border: none;
+    border: 1px solid rgb(255 255 255 / 20%);
+    border-radius: 4px;
+    background: #1f1d1d;
+    color: #fcfcfc;
+    font-size: 90%;
+}
+
+.rst-badge .rst-current-version {
+    background: #272525;
+    color: #27ae60;
+}
+
+.rst-badge .rst-other-versions {
+    padding: 0.75em;
+}
+
+.rst-badge dd {
+    display: inline-block;
+    margin: 0;
+}
+
+.rst-badge dd a {
+    display: inline-block;
+    padding: 0.375em;
+    color: inherit;
 }

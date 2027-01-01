@@ -44,6 +44,9 @@ themes = [
     "pydata_sphinx_theme",
     "furo",
     "alabaster",
+    "shibuya",
+    "sphinx-immaterial",
+    "sphinxawesome-theme",
 ]
 tests = ["pytest", "beautifulsoup4"]
 all = ["sphinx-versioned-docs[docs,tests,themes]"]
@@ -64,7 +67,7 @@ version_file = "sphinx_versioned/_version.py"
 include = ["sphinx_versioned", "sphinx_versioned.*"]
 
 [tool.setuptools.package-data]
-sphinx_versioned = ["_static/*.css", "_templates/*.html"]
+sphinx_versioned = ["_static/*.css", "_templates/*.html", "_templates/rtd/*.html"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

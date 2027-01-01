@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 from unittest.mock import patch
 
 from sphinx import application, config
+from sphinx.builders.html import StandaloneHTMLBuilder
 from sphinx.config import Config as SphinxConfig
 
 if TYPE_CHECKING:
@@ -39,6 +40,17 @@ def sphinx_environment(
         if compatibility:
             sphinx = application.Sphinx
             patches.enter_context(patch.object(sphinx, "add_stylesheet", sphinx.add_css_file, create=True))
+
+        # Sphinx Awesome replaces these methods globally during theme setup.
+        # Restore them before the next revision loads its own configuration.
+        patches.enter_context(
+            patch.multiple(
+                StandaloneHTMLBuilder,
+                init_css_files=StandaloneHTMLBuilder.init_css_files,
+                init_highlighter=StandaloneHTMLBuilder.init_highlighter,
+                create_pygments_style_file=StandaloneHTMLBuilder.create_pygments_style_file,
+            )
+        )
 
         if handlers is not None:
             patches.enter_context(patch.object(ConfigInject, "versioned_handlers", handlers, create=True))

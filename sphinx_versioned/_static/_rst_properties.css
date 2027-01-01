@@ -1,86 +1,158 @@
+.rst-versions {
+    overflow-wrap: anywhere;
+}
+
 .injected .rst-versions .rst-current-version {
     display: flex;
     align-items: center;
     gap: 8px;
+    cursor: pointer;
 }
 
-.injected .rst-versions .rst-current-version::before,
-.injected .rst-versions .rst-current-version::after {
+.rst-versions .rst-current-version::before {
     content: none;
 }
 
-.injected .rst-versions.rst-badge .rst-current-version {
-    box-sizing: border-box;
-    height: auto;
-    min-height: 45px;
-    line-height: 1.4;
-    padding: 8px 14px;
-}
-
-.rst-current-version:focus-visible {
-    outline: 2px solid currentColor;
-    outline-offset: -2px;
-}
-
 .svd-branch-icon {
-    flex-shrink: 0;
+    flex: none;
     width: 16px;
     height: 18px;
-    color: #888;
+    color: #fcfcfc;
 }
 
-.svd-version-label {
-    min-width: 0;
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
+.svd-integrated .svd-branch-icon {
+    color: inherit;
 }
 
-.svd-version-caret {
-    flex-shrink: 0;
+.rst-versions .rst-current-version::after {
+    content: "";
     margin-inline-start: auto;
     border-inline: 6px solid transparent;
-    border-top: 6px solid currentColor;
+    border-top: 6px solid #888;
 }
 
-.rst-versions[open] .svd-version-caret {
+.rst-versions[open] .rst-current-version::after {
     transform: rotate(180deg);
 }
 
-.injected .rst-versions.rst-badge {
+.rst-versions.rst-badge {
     display: block;
-    inline-size: max-content;
-    min-inline-size: min(124px, calc(100vw - 40px));
-    inset-block-end: 50px;
-    block-size: auto;
-    max-inline-size: min(300px, calc(100vw - 40px));
-    max-block-size: calc(100vh - 60px);
-    overflow-wrap: anywhere;
+    position: fixed;
+    left: auto;
+    right: 20px;
+    bottom: 50px;
+    z-index: 400;
+    box-sizing: border-box;
+    min-width: min(124px, calc(100vw - 40px));
+    max-width: min(300px, calc(100vw - 40px));
+    max-height: calc(100vh - 60px);
+    overflow: auto;
 }
 
-.rst-versions[open] {
+/* Immaterial pins Read the Docs badges to the top with bottom: inherit !important. */
+.md-container .rst-versions.rst-badge {
+    top: auto;
+    bottom: 50px !important;
+    font-size: 0.72rem;
+}
+
+.rst-versions.rst-badge > .rst-current-version {
     height: auto;
+    line-height: 1.4;
+    padding: 0.75em 1em;
+}
+
+.rst-versions[open]:not(.rst-badge) {
     max-height: 100%;
     overflow-y: auto;
 }
 
 .rst-versions[open] .rst-other-versions {
     display: block;
-    text-align: left;
-}
-
-.rst-other-versions a {
-    border: 0;
-}
-
-.rst-other-versions dl {
-    margin: 0;
 }
 
 .rst-other-versions a[aria-current="true"] {
     font-weight: bold;
 }
 
-.rst-content .line-block {
-    margin-bottom: 24px;
+/* Use the theme's control colors, with a subtle outline for plain sidebars. */
+.svd-integrated {
+    --svd-border: var(--color-border, color-mix(in srgb, currentColor 25%, transparent));
+    --svd-radius: var(--radius, 0);
+    margin-block: 0.75rem;
+    min-width: 0;
+}
+
+.sidebar-sticky .svd-integrated {
+    --svd-border: var(--color-background-border);
+}
+
+.sy-rside-inner .svd-integrated {
+    --svd-border: var(--sy-c-border);
+}
+
+.sidebar-primary-item .svd-integrated {
+    --svd-border: var(--pst-color-border);
+    --svd-radius: var(--bs-border-radius);
+}
+
+.svd-footer {
+    box-sizing: border-box;
+    width: 100%;
+    padding-inline: 0.8rem;
+    font-size: 0.8rem;
+}
+
+.svd-footer .svd-integrated {
+    --svd-border: var(--md-default-fg-color--lighter);
+    --svd-radius: 0.1rem;
+}
+
+.svd-integrated .rst-versions,
+.svd-integrated input {
+    box-sizing: border-box;
+    border: 1px solid var(--svd-border);
+    border-radius: var(--svd-radius);
+    background: transparent;
+    color: inherit;
+}
+
+.svd-integrated .rst-versions {
+    max-inline-size: 22em;
+    margin: 0;
+}
+
+.svd-integrated summary {
+    padding: 0.5em 0.75em;
+}
+
+.svd-integrated .rst-other-versions,
+.svd-pydata[open] .dropdown-menu {
+    max-height: 50vh;
+    overflow-y: auto;
+}
+
+.svd-integrated .rst-other-versions {
+    padding: 0 0.75em 0.5em;
+}
+
+.svd-integrated dd {
+    margin: 0;
+}
+
+.svd-integrated input {
+    width: 100%;
+}
+
+.svd-pydata > summary.btn {
+    color: var(--pst-color-text-base);
+    border-color: var(--pst-color-border);
+}
+
+.svd-pydata[open] .dropdown-menu {
+    display: block;
+}
+
+.sidebar-header-items__end .svd-pydata .dropdown-menu {
+    position: static;
 }

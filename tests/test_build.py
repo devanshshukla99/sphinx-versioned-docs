@@ -268,8 +268,8 @@ def test_editable_install_builds_revision_without_package(project: Project, tmp_
 
     output = tmp_path / "docs" / "_build" / "release"
     assert parse_html(output / "index.html").select_one(".rst-versions")
-    for asset in ("_rst_properties.css", "badge_only.css"):
-        assert (output / "_static" / asset).read_bytes() == (PACKAGE_DIR / "_static" / asset).read_bytes()
+    asset = "_static/_rst_properties.css"
+    assert (output / asset).read_bytes() == (PACKAGE_DIR / asset).read_bytes()
     assert repo.active_branch.name == "main"
 
 
