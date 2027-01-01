@@ -45,6 +45,10 @@ def build_gallery(workspace: Path) -> Path:
     root = workspace / "repo"
     output = workspace / "gallery"
     create_theme_branches(root)
+
+    # The disposable checkout would otherwise import an older installed package
+    pythonpath = os.pathsep.join(filter(None, (str(ROOT), os.environ.get("PYTHONPATH"))))
+
     subprocess.run(
         [
             sys.executable,
@@ -57,7 +61,13 @@ def build_gallery(workspace: Path) -> Path:
             output,
         ],
         cwd=root,
-        env={**os.environ, "SOURCE_DATE_EPOCH": EPOCH, "PYTHONHASHSEED": "0", "TZ": "UTC"},
+        env={
+            **os.environ,
+            "PYTHONPATH": pythonpath,
+            "SOURCE_DATE_EPOCH": EPOCH,
+            "PYTHONHASHSEED": "0",
+            "TZ": "UTC",
+        },
         check=True,
     )
 
