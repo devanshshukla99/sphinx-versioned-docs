@@ -55,11 +55,7 @@ class GitVersions:
         Use this option to build docs for detached head/commits.
     """
 
-    def __init__(
-        self,
-        git_root: str | Path | None,
-        force_branches: bool,
-    ) -> None:
+    def __init__(self, git_root: str | Path | None, force_branches: bool) -> None:
         self.git_root = git_root
         self.force_branches = force_branches
 
@@ -70,45 +66,83 @@ class GitVersions:
                 msg = "The git repository is bare. Add some commits then try again!"
                 raise ValueError(msg)
 
-        log.info("latched into the git repo")
-
         self.all_versions: list[Version] = [*self.repo.tags, *self.repo.branches]
+        self._pinned_revisions: dict[str, str] = {}
 
-        # A forced detached commit is a build candidate alongside the repository refs.
         if self.repo.head.is_detached and force_branches:
-            self.all_versions.append(PseudoBranch(self.repo.head.commit.hexsha))
+            self.all_versions.append(self.active_branch)
 
         log.debug("Found versions: %s", [x.name for x in self.all_versions])
 
-    def checkout(self, name: str, *args: object, **kwargs: object) -> object:
-        """git checkout the branch/tag with its ``name``.
+    def pin_revisions(self, versions: list[Version]) -> None:
+        """Pin tags by full ref and resolve forced expressions before HEAD changes."""
+        for version in versions:
+            if isinstance(version, git.Head):
+                continue
+
+            try:
+                if isinstance(version, PseudoBranch):
+                    # Appending ^{commit} would change the search pattern for :/message.
+                    oid = self.repo.git.rev_parse("--verify", "--end-of-options", version.name)
+                    commit = self.repo.commit(oid)
+                else:
+                    commit = version.commit
+                self._pinned_revisions[version.name] = commit.hexsha
+            except (git.GitCommandError, ValueError) as error:
+                log.error("Cannot resolve %s to a commit: %s", version.name, error)
+                raise SystemExit(1)
+
+    def checkout(self, name: str, *, detach: bool = False) -> None:
+        """Check out the branch/tag by its ``name``.
 
         Parameters
         ----------
         name : :class:`str`
-            Name of the branch/tag.
+            Name of the branch/tag or commit to check out.
+        detach : :class:`bool`
+            Restore a detached HEAD using the commit hash in ``name``.
         """
+        oid = name if detach else self._pinned_revisions.get(name)
+
+        # Git interprets a bare `@` as `HEAD` even when `refs/heads/@` exists
+        if name.startswith("-") or (name == "@" and not oid):
+            log.error("Invalid revision: %s", name)
+            raise SystemExit(1)
+
         log.debug("Checking out: `%s`", name)
-        return self.repo.git.checkout(name, *args, **kwargs)
+        try:
+            # Older revisions may track files that are now ignored, including published docs.
+            revision = ("--detach", f"{oid}^{{commit}}") if oid else (name,)
+            # A trailing -- prevents Git from treating a missing revision as a tracked path.
+            self.repo.git.checkout("--no-overwrite-ignore", *revision, "--")
+        except git.GitCommandError as error:
+            log.error("Cannot check out %s: %s", name, error.stderr)
+            raise SystemExit(1)
 
     @contextmanager
     def checked_out(self, name: str) -> Generator[None]:
         """Restore the original branch or detached commit even if the build fails."""
-        original = self.active_branch.name
-        self.checkout(name)
+        original = self.active_branch
 
+        if original.name.startswith("-") or original.name == "@":
+            log.error("Cannot safely restore the current branch: %s", original.name)
+            raise SystemExit(1)
+
+        detached = isinstance(original, PseudoBranch)
         try:
+            # A failing post-checkout hook can report an error after HEAD has changed.
+            self.checkout(name)
             yield
-
         finally:
-            self.checkout(original)
+            if self.repo.head.is_detached != detached or self.active_branch.name != original.name:
+                self.checkout(original.name, detach=detached)
 
     @property
     def active_branch(self) -> Version:
-        """Property to get the currently active branch."""
+        """Property to get the currently active branch.
 
+        For a detached HEAD, return a :class:`PseudoBranch` with the commit hash.
+        """
         if self.repo.head.is_detached:
-            log.warning("git head detached: %s", self.repo.head.is_detached)
-            return PseudoBranch(self.repo.head.object.hexsha)
-
+            return PseudoBranch(self.repo.head.commit.hexsha)
         return self.repo.active_branch

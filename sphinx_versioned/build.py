@@ -1,10 +1,10 @@
 import fnmatch
 import logging
-import os
 import shutil
+from contextlib import chdir
 from pathlib import Path
-from tempfile import TemporaryDirectory
-from typing import NotRequired, TypedDict
+from tempfile import TemporaryDirectory, mkdtemp
+from typing import Never, NotRequired, TypedDict
 
 from rich import print as rich_print
 from rich.text import Text
@@ -16,6 +16,11 @@ from sphinx_versioned.sphinx_ import EventHandlers
 from sphinx_versioned.versions import BuiltVersions, GitVersions, PseudoBranch, Version
 
 log = logging.getLogger(__name__)
+
+
+def _fail(message: str) -> Never:
+    log.error(message)
+    raise SystemExit(1)
 
 
 class BuildConfig(TypedDict):
@@ -45,7 +50,14 @@ def select_versions(
 ) -> list[Version]:
     """Select unique versions matching the supplied patterns."""
 
-    available = {version.name: version for version in versions}
+    available: dict[str, Version] = {}
+    collisions: set[str] = set()
+    for version in versions:
+        if version.name in available:
+            collisions.add(version.name)
+
+        available[version.name] = version
+
     selected = {} if include else available.copy()
     for pattern in include or ():
         matches = fnmatch.filter(available, pattern)
@@ -60,6 +72,10 @@ def select_versions(
     for pattern in exclude or ():
         for name in fnmatch.filter(selected, pattern):
             del selected[name]
+
+    if conflicts := collisions & selected.keys():
+        refs = ", ".join(f"refs/heads/{name} and refs/tags/{name}" for name in sorted(conflicts))
+        _fail(f"Conflicting output directories for {refs}. Exclude or rename the conflicting refs.")
 
     return list(selected.values())
 
@@ -83,9 +99,6 @@ class VersionedDocs:
 
     def __init__(self, config: BuildConfig, debug: bool = False) -> None:
         self.config = config
-        self.chdir = config.get("chdir") or os.getcwd()
-        self.output_dir = Path(config["output_dir"])
-        self.local_conf = Path(config["local_conf"])
         self._handle_paths()
 
         self._versions_to_pre_build = select_versions(
@@ -105,10 +118,6 @@ class VersionedDocs:
             return
 
         self.prebuild()
-        if not self._versions_to_build:
-            log.error("No versions to build.")
-            raise SystemExit(1)
-
         self.build()
         self._generate_top_level_index()
 
@@ -129,22 +138,108 @@ class VersionedDocs:
         return (*args, "-vv") if self.config["verbose"] else args
 
     def _handle_paths(self) -> None:
-        """Method to handle cwd and path for local config, as well as, configure
+        """Method to handle cwd and path for local config, as well as configure
         :class:`~sphinx_versioned.versions.GitVersions` and the output directory.
         """
-        log.debug("Working directory %s", self.chdir)
+        directory = self.config.get("chdir")
+        self.chdir = Path(directory).absolute() if directory else Path.cwd()
+        base = self.chdir if directory else Path()
+        with chdir(self.chdir):
+            self.versions = GitVersions(self.config["git_root"], self.force_branches)
 
-        self.versions = GitVersions(self.config["git_root"], self.force_branches)
+        self.output_dir = base / self.config["output_dir"]
+        self._check_output_symlinks(self.output_dir)
         self.output_dir.mkdir(parents=True, exist_ok=True)
+        self._output_root = self.output_dir.resolve()
 
+        self.local_conf = base / self.config["local_conf"]
         if self.local_conf.name != "conf.py":
-            self.local_conf = self.local_conf / "conf.py"
-
+            self.local_conf /= "conf.py"
         if not self.local_conf.exists():
-            log.error("conf.py does not exist at %s", self.local_conf)
             raise FileNotFoundError(f"conf.py not found at {self.local_conf.parent}")
 
-        log.info("located conf.py")
+    @staticmethod
+    def _check_output_symlinks(path: Path) -> None:
+        if path.is_symlink() or any(parent.is_symlink() for parent in path.parents):
+            _fail(f"Symlink in output path: {path}")
+
+    def _validate_destination(self, relative: Path) -> Path:
+        """Check the original output root and every component of the destination."""
+        root = self._output_root
+        if self.output_dir.resolve() != root:
+            _fail(f"Output directory changed during the build: {self.output_dir}")
+
+        target = root / relative
+        if relative.is_absolute() or ".." in relative.parts or root not in target.resolve().parents:
+            _fail(f"Invalid version directory: {relative}")
+
+        self._check_output_symlinks(self.output_dir / relative)
+
+        if target.is_file() and target.stat().st_nlink > 1:
+            _fail(f"Hard link in output path: {target}")
+
+        return target
+
+    def _validate_version_path(self, version: Path) -> Path:
+        """Reject symlinks and nested builds inside an existing build before merging into it."""
+        target = self._validate_destination(version)
+        for entry in target.rglob("*"):
+            if entry.is_symlink():
+                _fail(f"Symlink inside version directory: {entry}")
+
+            if entry.is_file() and entry.stat().st_nlink > 1:
+                _fail(f"Hard link inside version directory: {entry}")
+
+            if entry.name == ".buildinfo" and entry.parent != target:
+                _fail(f"Version directory {target} contains existing version {entry.parent}.")
+
+        return target
+
+    def _validate_output_paths(self) -> None:
+        """Check all destinations before copying the first version."""
+        versions: set[Path] = set()
+        for version in self._versions_to_build:
+            path = Path(version.name)
+            if path in versions:
+                _fail(f"Multiple versions share the same output directory: {path}")
+
+            self._validate_version_path(path)
+            versions.add(path)
+
+        parents = {parent for version in versions for parent in version.parents} - {Path(".")}
+        if overlap := versions & parents:
+            _fail(f"Version directory {min(overlap)} contains another selected version.")
+
+        directories = versions | parents
+        for directory in directories:
+            path = self._output_root / directory
+            if path.exists() and not path.is_dir():
+                _fail(f"Cannot create a version directory because {path} is a file.")
+
+            if directory in parents and (path / ".buildinfo").is_file():
+                _fail(f"Existing version directory {path} would contain another version.")
+
+        generate_redirect = self.main_branch in [version.name for version in self._versions_to_build]
+        if generate_redirect:
+            redirect = self._validate_destination(Path("index.html"))
+
+            if Path("index.html") in directories or redirect.is_dir():
+                _fail(f"The top-level redirect conflicts with a version directory at {redirect}.")
+
+        # Restoring HEAD can remove the output directory if a prebuilt ref tracked it.
+        self._output_root.mkdir(parents=True, exist_ok=True)
+
+        # Let the output filesystem resolve case and Unicode aliases;
+        # Creating children first reserves their parents against later version names.
+        with TemporaryDirectory(dir=self._output_root) as probe:
+            if generate_redirect:
+                (Path(probe) / "index.html").touch()
+
+            for version_path in sorted(versions, key=lambda path: len(path.parts), reverse=True):
+                try:
+                    (Path(probe) / version_path).mkdir(parents=True)
+                except (FileExistsError, NotADirectoryError):
+                    _fail(f"Conflicting output path: {version_path}")
 
     def _generate_top_level_index(self) -> None:
         """Generate a top-level ``index.html`` which redirects to the main-branch version specified
@@ -158,7 +253,7 @@ class VersionedDocs:
             return
 
         log.info("main branch: `%s`; generating top-level `index.html`", self.main_branch)
-        with open(self.output_dir / "index.html", "w") as findex:
+        with open(self._validate_destination(Path("index.html")), "w") as findex:
             findex.write(f"""
                 <!DOCTYPE html>
                 <html>
@@ -167,83 +262,96 @@ class VersionedDocs:
                 {self.main_branch}/index.html" />
                 </head>
             """)
-        return
 
-    def _build(self, name: str, versions: BuiltVersions | None = None) -> None:
+    def _build(self, name: str, target: str, handlers: EventHandlers | None = None) -> None:
         """Internal build method which carries out the pre-build or build
-        inside a temporary directory, then copies the files to the output directory
-        if it's not a pre-build.
+        inside a temporary directory.
 
         Parameters
         ----------
         name : :class:`str`
-            Branch, tag or commit to build.
-        versions : :class:`sphinx_versioned.versions.BuiltVersions` or None
-            Versions to link in the flyout menu. Omit for a pre-build.
+            Name of the branch, tag or commit to build.
+        target : :class:`str`
+            Temporary output directory.
+        handlers : :class:`~sphinx_versioned.sphinx_.EventHandlers` or None
+            Sphinx event handlers for the version selector. Omit for a pre-build.
         """
-        with (
-            self.versions.checked_out(name),
-            TemporaryDirectory(suffix="sphinx_versioned") as target,
-        ):
-            handlers = None
-            if versions is not None:
-                handlers = EventHandlers(
-                    current_version=name,
-                    versions=versions,
-                    reset_intersphinx_mapping=self.config.get("reset_intersphinx_mapping", False),
-                    floating_badge=self.config.get("floating_badge", False),
-                )
+        # A checkout can remove --chdir, so switch revisions from the repository root.
+        with chdir(self.versions.repo.working_dir), self.versions.checked_out(name):
+            if not self.chdir.is_dir():
+                log.error("Working directory missing in %s: %s", name, self.chdir)
+                raise SphinxError
 
-            with sphinx_environment(handlers, self.config.get("sphinx_compatibility", False)):
+            with (
+                chdir(self.chdir),
+                sphinx_environment(handlers, self.config.get("sphinx_compatibility", False)),
+            ):
                 if build_main((str(self.local_conf.parent), target, *self._additional_args)) != 0:
                     raise SphinxError
 
-            if versions is not None:
-                shutil.copytree(target, self.output_dir / name, dirs_exist_ok=True)
+                if handlers is not None:
+                    # Check for tracked symlinks before the original checkout removes them.
+                    self._validate_version_path(Path(name))
 
     def prebuild(self) -> None:
         """Pre-build workflow.
 
-        When enabled, pre-build the selected branches in a temporary environment
-        and pass on the branches which build successfully with vanilla sphinx-build.
+        Method to pre-build the selected branches and tags in a temporary environment.
+        When enabled, it builds each version with vanilla ``sphinx-build`` and passes
+        on the versions that build successfully.
 
         The method carries out the transaction via the internal build method
         :meth:`~sphinx_versioned.build.VersionedDocs._build`.
         """
+        self.versions.pin_revisions(self._versions_to_pre_build)
         if not self.prebuild_branches:
             self._versions_to_build = self._versions_to_pre_build
             return
 
         self._versions_to_build = []
-        for tag in self._versions_to_pre_build:
-            log.info("pre-building: %s", tag.name)
+        for version in self._versions_to_pre_build:
+            log.info("Pre-building %s", version.name)
             try:
-                self._build(tag.name)
+                with TemporaryDirectory(suffix="sphinx_versioned") as target:
+                    self._build(version.name, target)
             except SphinxError:
-                log.critical("Pre-build failed for %s", tag.name)
+                log.critical("Pre-build failed for %s", version.name)
             else:
-                self._versions_to_build.append(tag)
+                self._versions_to_build.append(version)
 
     def build(self) -> None:
         """Build workflow.
 
-        Build the branch in a temporary directory with the modified
-        :class:`sphinx_versioned.lib.ConfigInject` and inject the versions flyout menu into the
-        footer or the sidebars.
+        Method to build each version in a temporary directory with
+        :class:`sphinx_versioned.lib.ConfigInject` and inject the versions flyout menu
+        into the footer or the sidebars.
 
         The method carries out the transaction via the internal build method
         :meth:`~sphinx_versioned.build.VersionedDocs._build`.
+        Defer copying until all checkouts finish, since older revisions may track output files.
         """
+        if not self._versions_to_build:
+            _fail("No versions to build.")
+        self._validate_output_paths()
         self._built_version: list[Version] = []
-        versions = BuiltVersions(self._versions_to_build)
 
-        for tag in self._versions_to_build:
-            log.info("Building: %s", tag.name)
+        with TemporaryDirectory(suffix="sphinx_versioned") as staging:
+            outputs = [(version, mkdtemp(dir=staging)) for version in self._versions_to_build]
+            for version, target in outputs:
+                log.info("Building %s", version.name)
+                handlers = EventHandlers(
+                    current_version=version.name,
+                    versions=BuiltVersions(self._versions_to_build),
+                    reset_intersphinx_mapping=self.config.get("reset_intersphinx_mapping", False),
+                    floating_badge=self.config.get("floating_badge", False),
+                )
+                try:
+                    self._build(version.name, target, handlers)
+                except SphinxError:
+                    log.error("Build failed for %s", version.name)
+                    raise SystemExit(-1)
 
-            try:
-                self._build(tag.name, versions)
-            except SphinxError:
-                log.error("build failed for %s", tag.name)
-                raise SystemExit(-1)
-
-            self._built_version.append(tag)
+            for version, target in outputs:
+                destination = self._validate_version_path(Path(version.name))
+                shutil.copytree(target, destination, dirs_exist_ok=True)
+                self._built_version.append(version)

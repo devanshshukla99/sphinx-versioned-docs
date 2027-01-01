@@ -1,11 +1,14 @@
 from pathlib import Path
+from unittest.mock import patch
 
 import git
 import pytest
 from bs4 import BeautifulSoup
 from sphinx import application, config
+from typer.testing import CliRunner
 
 from sphinx_versioned.build import BuildConfig, VersionedDocs
+from sphinx_versioned.cli import app
 from sphinx_versioned.lib import ConfigInject
 from sphinx_versioned.versions import BuiltVersions, GitVersions
 
@@ -50,6 +53,13 @@ def parse_html(path: Path) -> BeautifulSoup:
     return BeautifulSoup(path.read_text(encoding="utf-8"), "html.parser")
 
 
+def assert_build_fails(options: BuildConfig) -> None:
+    with pytest.raises(SystemExit) as exc:
+        VersionedDocs(options)
+
+    assert exc.value.code == 1
+
+
 def test_version_links(project: Project, tmp_path: Path) -> None:
     repo, options = project
 
@@ -71,6 +81,476 @@ def test_version_links(project: Project, tmp_path: Path) -> None:
     }
 
 
+def test_force_rejects_tracked_path(project: Project, tmp_path: Path) -> None:
+    repo, options = project
+    repo.git.checkout("release")
+    page = tmp_path / "docs" / "index.rst"
+    page.write_text("Uncommitted draft\n=================\n")
+
+    assert_build_fails({**options, "force_branches": True, "select_branches": ["docs"]})
+
+    assert page.read_text().startswith("Uncommitted draft")
+    assert repo.active_branch.name == "release"
+    assert not any((tmp_path / "output").iterdir())
+
+
+def test_checkout_rejects_option_like_tag(project: Project, tmp_path: Path) -> None:
+    repo, options = project
+    repo.git.update_ref("refs/tags/-f", "release")
+    page = tmp_path / "docs" / "index.rst"
+    page.write_text("Draft\n=====\n")
+    versions = GitVersions(options["git_root"], force_branches=False)
+
+    with pytest.raises(SystemExit) as exc:
+        versions.checkout("-f")
+
+    assert exc.value.code == 1
+    assert repo.active_branch.name == "main"
+    assert page.read_text() == "Draft\n=====\n"
+
+
+def test_rejects_option_like_starting_branch_before_checkout(project: Project, tmp_path: Path) -> None:
+    repo, options = project
+    repo.git.update_ref("refs/heads/-f", "HEAD")
+    repo.git.symbolic_ref("HEAD", "refs/heads/-f")
+    page = tmp_path / "docs" / "index.rst"
+    page.write_text("Draft\n=====\n")
+    versions = GitVersions(options["git_root"], force_branches=False)
+
+    with (
+        patch.object(versions, "checkout") as checkout,
+        pytest.raises(SystemExit) as exc,
+        versions.checked_out("release"),
+    ):
+        pytest.fail("Build started on an unsafe branch")
+
+    assert exc.value.code == 1
+    checkout.assert_not_called()
+    assert repo.active_branch.name == "-f"
+    assert page.read_text() == "Draft\n=====\n"
+
+
+def test_rejects_ambiguous_branch_before_checkout(project: Project) -> None:
+    repo, options = project
+    repo.git.checkout("-b", "@", "release")
+    versions = GitVersions(options["git_root"], force_branches=False)
+
+    with (
+        patch.object(versions, "checkout") as checkout,
+        pytest.raises(SystemExit),
+        versions.checked_out("main"),
+    ):
+        pytest.fail("Build started on an ambiguous branch")
+    checkout.assert_not_called()
+    assert repo.active_branch.name == "@"
+
+    repo.git.checkout("main")
+    with pytest.raises(SystemExit), versions.checked_out("@"):
+        pytest.fail("Git interpreted @ as HEAD")
+    assert repo.active_branch.name == "main"
+
+
+@pytest.mark.parametrize("name", ["heads/main", "HEAD", "@"])
+def test_build_uses_exact_tag(project: Project, tmp_path: Path, name: str) -> None:
+    repo, options = project
+    repo.git.update_ref(f"refs/tags/{name}", "release")
+
+    VersionedDocs({**options, "select_branches": [name], "main_branch": name})
+
+    assert (tmp_path / "output" / name / "index.html").is_file()
+    assert repo.active_branch.name == "main"
+
+
+def test_restores_detached_commit_with_matching_branch(project: Project) -> None:
+    repo, options = project
+    original = repo.heads.release.commit
+    repo.git.checkout("--detach", "release")
+
+    repo.create_head(original.hexsha, "main")
+    versions = GitVersions(options["git_root"], force_branches=False)
+
+    with versions.checked_out("main"):
+        assert repo.active_branch.name == "main"
+
+    assert repo.head.is_detached
+    assert repo.head.commit == original
+
+
+@pytest.mark.parametrize("detached", [False, True])
+def test_restores_head_after_post_checkout_failure(project: Project, tmp_path: Path, detached: bool) -> None:
+    repo, options = project
+    if detached:
+        repo.git.checkout("--detach", "main")
+    original = repo.head.commit
+
+    repo.git.config("core.hooksPath", ".git/hooks")
+    hook = tmp_path / ".git" / "hooks" / "post-checkout"
+    hook.parent.mkdir(exist_ok=True)
+    hook.write_bytes(b'#!/bin/sh\n[ "$(git branch --show-current)" != release ]\n')
+    hook.chmod(0o755)
+
+    assert_build_fails(options)
+
+    assert repo.head.is_detached is detached
+    if not detached:
+        assert repo.active_branch.name == "main"
+    assert repo.head.commit == original
+    assert not any((tmp_path / "output").iterdir())
+
+
+@pytest.mark.parametrize("prebuild", [False, True])
+def test_publish_after_checkouts_with_tracked_output(
+    project: Project, tmp_path: Path, prebuild: bool
+) -> None:
+    repo, options = project
+    repo.git.checkout("release")
+    page = tmp_path / "output" / "release" / "index.html"
+    page.parent.mkdir(parents=True)
+    page.write_text("Old tracked page")
+    repo.index.add(["output/release/index.html"])
+    repo.index.commit("Track an old build")
+    repo.create_head("other")
+    repo.git.checkout("main")
+
+    VersionedDocs({**options, "select_branches": ["release", "other"], "prebuild_branches": prebuild})
+
+    assert repo.active_branch.name == "main"
+    assert not repo.is_dirty()
+    selector = parse_html(page).select_one(".rst-current-version")
+    assert selector is not None
+    assert selector.get_text(strip=True) == "release"
+    assert (tmp_path / "output" / "other" / "index.html").is_file()
+
+
+@pytest.mark.parametrize("version, prebuild", [("release", True), ("v1", False)])
+def test_checkout_preserves_ignored_output(
+    project: Project, tmp_path: Path, version: str, prebuild: bool
+) -> None:
+    repo, options = project
+    repo.git.checkout("release")
+    page = tmp_path / "output" / "main" / "index.html"
+    page.parent.mkdir(parents=True)
+    page.write_text("Old tracked page")
+    repo.index.add(["output/main/index.html"])
+    repo.index.commit("Track an old build")
+    repo.git.tag("--no-sign", "v1")
+
+    repo.git.checkout("main")
+    (tmp_path / ".gitignore").write_text("output/\n")
+    page.parent.mkdir(parents=True, exist_ok=True)
+    page.write_text("Current build")
+
+    assert_build_fails({**options, "select_branches": [version], "prebuild_branches": prebuild})
+
+    assert repo.active_branch.name == "main"
+    assert page.read_text() == "Current build"
+    assert not (tmp_path / "output" / version).exists()
+
+
+def test_force_builds_revision(project: Project, tmp_path: Path) -> None:
+    repo, options = project
+    # A branch matching the requested commit's full hash points at broken docs
+    repo.create_head(repo.heads.release.commit.hexsha, "main")
+    options.update(force_branches=True, select_branches=["HEAD~1"], main_branch="HEAD~1")
+    VersionedDocs(options)
+
+    assert (tmp_path / "output" / "HEAD~1" / "index.html").is_file()
+    assert repo.active_branch.name == "main"
+
+
+@pytest.mark.parametrize("prebuild", [True, False])
+def test_force_pins_previous_checkout(project: Project, prebuild: bool) -> None:
+    repo, options = project
+    repo.create_head("other", "main")
+    repo.git.checkout("release")
+    repo.git.checkout("main")
+    builds: list[git.Commit] = []
+
+    def build(argv: tuple[str, ...]) -> int:
+        builds.append(repo.head.commit)
+        return 0
+
+    options.update(force_branches=True, select_branches=["other", "@{-1}"], prebuild_branches=prebuild)
+    with patch("sphinx_versioned.build.build_main", build):
+        docs = VersionedDocs(options)
+
+    expected = [repo.heads.other.commit, repo.heads.release.commit]
+    assert builds == (expected * 2 if prebuild else expected)
+    assert [version.name for version in docs._built_version] == ["other", "@{-1}"]
+    assert repo.active_branch.name == "main"
+
+
+def test_force_rejects_same_destination(project: Project, tmp_path: Path) -> None:
+    repo, options = project
+    repo.git.checkout("release")
+    repo.index.commit("one/a")
+    repo.index.commit("one")
+
+    assert repo.git.rev_parse(":/one") != repo.git.rev_parse(":/one/.")
+
+    assert_build_fails({**options, "force_branches": True, "select_branches": [":/one", ":/one/."]})
+
+    assert not any((tmp_path / "output").iterdir())
+
+
+def test_force_rejects_traversal_revision(
+    project: Project, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    repo, options = project
+    repo.git.checkout("release")
+    revision = ":/../../escaped"
+    commit = repo.index.commit("../../escaped")
+    assert repo.git.rev_parse(revision) == commit.hexsha
+
+    assert_build_fails({**options, "force_branches": True, "select_branches": [revision]})
+
+    assert f"Invalid version directory: {revision}" in caplog.text
+    assert not (tmp_path / "escaped").exists()
+    assert not any((tmp_path / "output").iterdir())
+
+
+def create_symlink(link: Path, target: Path) -> None:
+    try:
+        link.symlink_to(target, target_is_directory=target.is_dir())
+    except PermissionError:
+        pytest.skip("Creating symlinks requires additional privileges")
+
+
+@pytest.mark.parametrize("destination", ["output", "output/nested"])
+def test_rejects_preexisting_output_symlink(project: Project, tmp_path: Path, destination: str) -> None:
+    _, options = project
+    external = tmp_path / "external"
+    external.mkdir()
+    create_symlink(tmp_path / "output", external)
+
+    assert_build_fails({**options, "output_dir": tmp_path / destination})
+
+    assert not any(external.iterdir())
+
+
+def test_rejects_dangling_output_symlink(project: Project, tmp_path: Path) -> None:
+    _, options = project
+    external = tmp_path / "missing"
+    create_symlink(tmp_path / "output", external)
+
+    assert_build_fails(options)
+
+    assert not external.exists()
+
+
+def test_rejects_version_symlink_outside_output(project: Project, tmp_path: Path) -> None:
+    repo, options = project
+    repo.create_head("feature/guide", "release")
+    output = tmp_path / "output"
+    output.mkdir()
+
+    create_symlink(output / "feature", tmp_path / "docs")
+
+    assert_build_fails({**options, "select_branches": ["release", "feature/guide"]})
+
+    assert not (output / "release").exists()
+    assert not (tmp_path / "docs" / "guide").exists()
+
+
+@pytest.mark.parametrize("destination", ["index.html", "release/index.html", "release/_static"])
+def test_rejects_output_symlinks(project: Project, tmp_path: Path, destination: str) -> None:
+    _, options = project
+    output = tmp_path / "output"
+    (output / "release").mkdir(parents=True)
+    external = tmp_path / "external"
+    external.mkdir()
+    original = external / "index.html"
+    original.write_text("Original")
+    target = original if destination.endswith("index.html") else external
+
+    create_symlink(output / destination, target)
+
+    assert_build_fails(options)
+
+    assert list(external.iterdir()) == [original]
+    assert original.read_text() == "Original"
+    assert not (output / "release" / ".buildinfo").exists()
+
+
+@pytest.mark.parametrize("destination", ["output", "output/release"])
+def test_checkout_introduces_output_symlink(project: Project, tmp_path: Path, destination: str) -> None:
+    repo, options = project
+    repo.git.checkout("release")
+    link = tmp_path / destination
+    link.parent.mkdir(exist_ok=True)
+    external = tmp_path / "external"
+    external.mkdir()
+
+    create_symlink(link, external)
+    repo.git.add(destination)
+    repo.index.commit("Track a symlink on release")
+    repo.git.checkout("main")
+    assert not link.is_symlink()
+
+    assert_build_fails(options)
+
+    assert not any(external.iterdir())
+    assert repo.active_branch.name == "main"
+
+
+@pytest.mark.parametrize("destination", ["index.html", "release/index.html"])
+def test_rechecks_output_before_writing(project: Project, tmp_path: Path, destination: str) -> None:
+    repo, options = project
+    repo.create_head("other", "release")
+    original = tmp_path / "original"
+    original.write_text("Original")
+    targets: list[Path] = []
+
+    def build(argv: tuple[str, ...]) -> int:
+        target = Path(argv[1])
+        targets.append(target)
+        (target / "index.html").write_text("Generated page")
+        if repo.active_branch.name == "other":
+            link = tmp_path / "output" / destination
+            link.parent.mkdir(exist_ok=True)
+            create_symlink(link, original)
+        return 0
+
+    with patch("sphinx_versioned.build.build_main", build):
+        assert_build_fails({**options, "select_branches": ["release", "other"]})
+
+    assert repo.active_branch.name == "main"
+    assert original.read_text() == "Original"
+    assert len(targets) == 2
+    assert all(not target.exists() for target in targets)
+
+
+@pytest.mark.parametrize("destination", ["index.html", "release/index.html"])
+def test_rejects_hard_link_before_publishing(project: Project, tmp_path: Path, destination: str) -> None:
+    _, options = project
+    original = tmp_path / "original"
+    original.write_text("Original")
+    output = tmp_path / "output"
+    link = output / destination
+    link.parent.mkdir(parents=True)
+    link.hardlink_to(original)
+
+    assert_build_fails(options)
+
+    assert original.read_text() == "Original"
+    assert not (output / "release" / ".buildinfo").exists()
+
+
+@pytest.mark.parametrize("alias", ["Release", "Release/guide", "INDEX.HTML"])
+def test_rejects_output_alias_before_publishing(
+    project: Project, tmp_path: Path, alias: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo, options = project
+    repo.git.tag("--no-sign", alias, "release")
+    output = tmp_path / "output"
+    # Simulate case-insensitive directory creation on Linux.
+    mkdir = Path.mkdir
+
+    def insensitive_mkdir(path: Path, *args, **kwargs) -> None:
+        if path.is_relative_to(output):
+            path = output / str(path.relative_to(output)).lower()
+        mkdir(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "mkdir", insensitive_mkdir)
+    assert_build_fails({**options, "select_branches": ["release", alias]})
+    assert not (output / "release" / "index.html").exists()
+
+
+def test_branch_tag_collision(project: Project, caplog: pytest.LogCaptureFixture) -> None:
+    repo, options = project
+    repo.git.tag("--no-sign", "release", "main")
+
+    assert_build_fails(options)
+
+    assert "refs/heads/release" in caplog.text
+    assert "refs/tags/release" in caplog.text
+    assert repo.active_branch.name == "main"
+
+    docs = VersionedDocs({**options, "select_branches": None, "exclude_branches": ["release"]}, debug=True)
+    assert [version.name for version in docs._versions_to_pre_build] == ["main"]
+
+
+@pytest.mark.parametrize("name", ["index.html", "index.html/release"])
+def test_redirect_collision(
+    project: Project, tmp_path: Path, name: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    repo, options = project
+    repo.create_head(name, "release")
+    options["select_branches"] = ["release", name]
+
+    assert_build_fails(options)
+
+    assert "redirect conflicts" in caplog.text
+    assert not any((tmp_path / "output").iterdir())
+
+    VersionedDocs({**options, "select_branches": [name]})
+    assert (tmp_path / "output" / name / "index.html").is_file()
+
+
+@pytest.mark.parametrize("names", [["release", "release/index.html"], ["release/index.html", "release"]])
+def test_nested_branch_tag_collision(
+    project: Project,
+    tmp_path: Path,
+    names: list[str],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    repo, options = project
+    repo.git.tag("--no-sign", "release/index.html", "release")
+
+    assert_build_fails({**options, "select_branches": names})
+
+    assert "release contains another selected version" in caplog.text
+    assert not any((tmp_path / "output").iterdir())
+
+
+@pytest.mark.parametrize(
+    "first, second, existing",
+    [
+        ("release", "index.html/release", "index.html"),
+        ("index.html/release", "release", "index.html/release/index.html"),
+        ("release", "release/docs", "release/index.html"),
+        ("release/docs", "release", "release/docs/index.html"),
+    ],
+)
+def test_existing_output_collision(
+    project: Project,
+    tmp_path: Path,
+    first: str,
+    second: str,
+    existing: str,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    repo, options = project
+    repo.git.tag("--no-sign", "index.html/release", "release")
+    repo.git.tag("--no-sign", "release/docs", "release")
+    output = tmp_path / "output"
+    VersionedDocs({**options, "select_branches": [first]})
+    content = (output / existing).read_bytes()
+
+    assert_build_fails({**options, "select_branches": [second]})
+
+    assert str(output / existing.split("/")[0]) in caplog.text
+    assert (output / existing).read_bytes() == content
+    assert not (output / second / "index.html").is_file()
+
+
+def test_rebuild_preserves_existing_nested_version(project: Project, tmp_path: Path) -> None:
+    _, options = project
+    VersionedDocs(options)
+    root = tmp_path / "output" / "release"
+    # Older builds could publish both release and release/guide.
+    nested = root / "guide"
+    nested.mkdir()
+    (nested / ".buildinfo").touch()
+    (nested / "index.html").write_text("Nested version")
+    (root / "index.html").write_text("Published release")
+
+    assert_build_fails(options)
+
+    assert (nested / "index.html").read_text() == "Nested version"
+    assert (root / "index.html").read_text() == "Published release"
+
+
 def test_debug_build_config(project: Project, tmp_path: Path) -> None:
     _, options = project
     options.pop("main_branch")
@@ -87,6 +567,60 @@ def test_debug_build_config(project: Project, tmp_path: Path) -> None:
     assert docs.output_dir == tmp_path / "output"
     assert docs._additional_args == ("-Q", "-vv")
     assert not any(docs.output_dir.iterdir())
+
+
+@pytest.mark.parametrize("git_root", [None, "."])
+def test_chdir_build(
+    project: Project, tmp_path: Path, git_root: str | None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, options = project
+    monkeypatch.chdir(tmp_path.parent)
+    options.update(
+        {"chdir": tmp_path.name, "git_root": git_root, "local_conf": "docs", "output_dir": "output"}
+    )
+
+    docs = VersionedDocs(options)
+
+    assert Path.cwd() == tmp_path.parent
+    assert docs.local_conf == tmp_path / "docs" / "conf.py"
+    assert (docs.output_dir / "release" / "index.html").is_file()
+    assert docs.output_dir == tmp_path / "output"
+
+
+def test_chdir_removed_during_prebuild(project: Project, tmp_path: Path) -> None:
+    repo, options = project
+    repo.git.checkout("-b", "no-docs")
+    repo.index.remove(["docs/conf.py", "docs/index.rst"], working_tree=True)
+    repo.index.commit("No docs directory")
+    repo.git.checkout("release")
+    options.update(chdir=tmp_path / "docs", git_root="..", local_conf=".")
+    options.update(select_branches=["no-docs", "release"], prebuild_branches=True)
+
+    docs = VersionedDocs(options)
+
+    assert repo.active_branch.name == "release"
+    assert [version.name for version in docs._built_version] == ["release"]
+    assert (tmp_path / "output" / "release" / "index.html").is_file()
+
+
+@pytest.mark.usefixtures("project")
+def test_cli_chdir_paths(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path / "docs")
+    name = tmp_path.name
+    Path(name).touch()
+
+    runner = CliRunner()
+    args = ["--chdir", str(tmp_path.parent), "--branch", "release", "--main-branch", "release"]
+    paths = ["--output", f"{name}/out", "--git-root", name, "--local-conf", f"{name}/docs"]
+    result = runner.invoke(app, [*args, *paths])
+
+    assert result.exit_code == 0, result.output
+    assert (tmp_path / "out" / "release" / "index.html").is_file()
+
+    for option in ("--output", "--git-root"):
+        result = runner.invoke(app, [*args, option, f"{name}/docs/conf.py"])
+        assert result.exit_code == 2
+        assert option in result.output
 
 
 def test_build_reads_current_options(project: Project, monkeypatch: pytest.MonkeyPatch) -> None:
