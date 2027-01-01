@@ -149,6 +149,28 @@
     border-color: var(--pst-color-border);
 }
 
+/* Use Bootstrap's dropdown variables to avoid PyData's JS switcher hook. */
+.svd-pydata .dropdown-menu {
+    --bs-dropdown-bg: var(--pst-color-on-background);
+    --bs-dropdown-border-color: var(--pst-color-border);
+    --bs-dropdown-link-color: var(--pst-color-text-base);
+    --bs-dropdown-link-hover-bg: var(--pst-color-surface);
+    --bs-dropdown-link-hover-color: var(--pst-color-link-hover);
+    --bs-dropdown-link-active-bg: var(--pst-color-on-background);
+    --bs-dropdown-link-active-color: var(--pst-color-primary);
+    z-index: 1055;
+}
+
+.svd-pydata .dropdown-item {
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+.svd-pydata .dropdown-item.active {
+    box-shadow: inset 3px 0 var(--pst-color-primary);
+    font-weight: 600;
+}
+
 .svd-pydata[open] .dropdown-menu {
     display: block;
 }

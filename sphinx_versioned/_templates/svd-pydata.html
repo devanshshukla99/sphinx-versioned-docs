@@ -1,12 +1,14 @@
 {# Render links at build time so the dropdown also works over file://. #}
 <details class="dropdown svd-pydata" aria-label="Other versions">
   <summary class="btn btn-sm dropdown-toggle">{{ svd_current_version|e }}</summary>
-  <div class="version-switcher__menu dropdown-menu end-0 list-group-flush py-0">
+  <div class="dropdown-menu end-0 py-0">
     {% for title, links in [("Tags", svd_versions.tags), ("Branches", svd_versions.branches)] if links %}
       <div class="dropdown-header">{{ title }}</div>
       {% for name, url in links.items() %}
-        <a class="dropdown-item list-group-item list-group-item-action py-1{% if name == svd_current_version %} active{% endif %}"
-          href="{{ svd_relpath }}{{ url }}"{% if name == svd_current_version %} aria-current="true"{% endif %}>{{ name|e }}</a>
+        <a class="dropdown-item py-1{% if name == svd_current_version %} active{% endif %}"
+          href="{{ svd_relpath }}{{ url }}"{% if name == svd_current_version %} aria-current="true"{% endif %}>
+          {{- name|e -}}
+        </a>
       {% endfor %}
     {% endfor %}
     {% if svd_project_url %}

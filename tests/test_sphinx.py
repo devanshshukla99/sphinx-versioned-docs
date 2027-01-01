@@ -54,6 +54,7 @@ def test_pydata_switcher(tmp_path: Path, configured: bool, included: bool) -> No
 
     if configured:
         options["switcher"] = {"json_url": "_static/versions.json", "version_match": "main"}
+        options["show_version_warning_banner"] = True
 
     if included:
         options["navbar_start"] = ["version-switcher"]
@@ -63,6 +64,9 @@ def test_pydata_switcher(tmp_path: Path, configured: bool, included: bool) -> No
         config=f"html_theme = 'pydata_sphinx_theme'\nhtml_theme_options = {options!r}",
     )
     page = BeautifulSoup((output / "index.html").read_text(), "html.parser")
+
+    # PyData also populates native menus when only the warning banner is enabled.
+    assert not page.select("details.svd-pydata .version-switcher__menu")
 
     for slot in (".navbar-header-items__end", ".sidebar-header-items__end"):
         assert len(page.select(f"{slot} details.svd-pydata")) == int(not (configured and included))
@@ -157,9 +161,7 @@ def test_theme_assets(tmp_path: Path, theme: str, parent: str, floating: bool) -
                 assert len(container.select("details.svd-pydata")) == int(not badge)
 
                 if not badge:
-                    assert container.select_one(
-                        ".navbar-item:last-child details.svd-pydata .version-switcher__menu"
-                    )
+                    assert container.select_one(".navbar-item:last-child details.svd-pydata .dropdown-menu")
 
         assert len(selectors) == (2 if theme == "pydata_sphinx_theme" and not badge else 1)
         assert ("rst-badge" in selectors[0]["class"]) == badge
