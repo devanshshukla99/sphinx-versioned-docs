@@ -53,7 +53,8 @@ Relative paths for ``--git-root``, ``--output``, and ``--local-conf`` are relati
 
 .. option:: --prebuild, --no-prebuild
 
-    Pre-build all versions to make sure ``sphinx-build`` has no issues and pass-on the successful builds to ``sphinx-versioned-docs``. Default is `True`.
+    Prebuild each selected version and skip failed versions unless :option:`-W` is set.
+    Prebuilds are enabled by default.
 
 .. option:: -b <branch names>, --branch <branch names>
 
@@ -73,6 +74,11 @@ Relative paths for ``--git-root``, ``--output``, and ``--local-conf`` are relati
 
     Forces the floating badge on all revisions. By default, the selector uses the
     layout of each :ref:`supported theme <themes>` and falls back to a badge for other themes.
+
+.. option:: -W, --fail-on-warning
+
+    Treat Sphinx warnings as errors and abort the build if a prebuild or final build fails.
+    By default, warnings are non-fatal.
 
 .. option:: --quiet, --no-quiet
 

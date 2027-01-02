@@ -38,6 +38,7 @@ class BuildConfig(TypedDict):
     force_branches: bool
     quiet: bool
     verbose: bool
+    fail_on_warning: NotRequired[bool]
     chdir: NotRequired[str | Path | None]
     main_branch: NotRequired[str | None]
     select_branches: NotRequired[list[str] | None]
@@ -146,10 +147,16 @@ class VersionedDocs:
 
     @property
     def _additional_args(self) -> tuple[str, ...]:
-        if self.config["verbose"]:
-            return ("-vv",)
+        strict = self.config.get("fail_on_warning", False)
+        args = ("-W",) if strict else ()
 
-        return ("-Q",) if self.config["quiet"] else ()
+        if self.config["verbose"]:
+            return (*args, "-vv")
+
+        if self.config["quiet"]:
+            return (*args, "-q" if strict else "-Q")
+
+        return args
 
     def _handle_paths(self) -> None:
         """Method to handle cwd and path for local config, as well as configure
@@ -338,6 +345,9 @@ class VersionedDocs:
                 with TemporaryDirectory(suffix="sphinx_versioned") as target:
                     self._build(version.name, target)
             except SphinxError:
+                if self.config.get("fail_on_warning"):
+                    _fail(f"Pre-build failed for {version.name}")
+
                 log.critical("Pre-build failed for %s", version.name)
             else:
                 self._versions_to_build.append(version)

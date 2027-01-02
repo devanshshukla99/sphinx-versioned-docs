@@ -66,6 +66,25 @@ def assert_build_fails(options: BuildConfig) -> None:
     assert exc.value.code == 1
 
 
+@pytest.mark.usefixtures("project")
+@pytest.mark.parametrize("flags", [["-W"], ["--fail-on-warning", "--no-prebuild"]])
+def test_fatal_sphinx_warning(tmp_path: Path, flags: list[str]) -> None:
+    (tmp_path / "docs/orphan.rst").write_text("Orphan\n======\n")
+    args = ["--chdir", str(tmp_path), "--branch", "release", "--main-branch", "release"]
+    runner = CliRunner()
+    result = runner.invoke(app, [*args, *flags])
+    assert result.exit_code != 0, result.output
+    assert "[toc.not_included]" in result.output
+    assert runner.invoke(app, args).exit_code == 0
+
+
+def test_strict_prebuild_stops_on_broken_config(project: Project) -> None:
+    _, options = project
+    options.update(select_branches=["main", "release"], prebuild_branches=True)
+    assert_build_fails({**options, "fail_on_warning": True})
+    VersionedDocs(options)
+
+
 def test_version_links(project: Project, tmp_path: Path) -> None:
     repo, options = project
 
