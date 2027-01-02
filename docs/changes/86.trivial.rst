@@ -1,1 +1,0 @@
-CI now runs pre-commit hooks for linting, formatting, type checking, and spelling.

@@ -53,7 +53,7 @@ all = ["sphinx-versioned-docs[docs,tests,themes]"]
 
 [project.urls]
 Homepage = "https://github.com/devanshshukla99/sphinx-versioned-docs"
-Documentation = "https://sphinx-versioned-docs.readthedocs.io/"
+Documentation = "https://devanshshukla99.github.io/sphinx-versioned-docs/"
 Issues = "https://github.com/devanshshukla99/sphinx-versioned-docs/issues"
 Changelog = "https://github.com/devanshshukla99/sphinx-versioned-docs/blob/main/CHANGELOG.rst"
 

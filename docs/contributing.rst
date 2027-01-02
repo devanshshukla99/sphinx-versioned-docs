@@ -28,11 +28,11 @@ This builds your python project and creates the `dist` directory (among other th
    $ python -m pip install build
    $ python -m build
 
-Upload your package to nexus
-----------------------------
+Publish to PyPI
+---------------
 
-.. code:: console
+Publish a GitHub release for the version tag to trigger the
+`PyPI Release workflow <https://github.com/devanshshukla99/sphinx-versioned-docs/actions/workflows/release.yml>`__.
+The workflow builds the distributions, checks them with Twine, and publishes them to PyPI.
 
-   $ twine upload dist/*
-
-After this command, your package is available on  https://pypi.org. Anyone can install it using ``pip install sphinx-versioned-docs``.
+You can also run the workflow manually from GitHub Actions. Select a tag to publish to PyPI.
