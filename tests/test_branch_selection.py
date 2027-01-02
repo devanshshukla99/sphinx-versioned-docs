@@ -5,7 +5,7 @@ from bs4 import BeautifulSoup as bs
 
 from sphinx_versioned.build import select_versions
 from sphinx_versioned.lib import parse_branch_selection
-from sphinx_versioned.versions import PseudoBranch, Version
+from sphinx_versioned.versions import Version
 
 VERSIONS_SUPPOSED = {
     "v1.0": [
@@ -54,7 +54,11 @@ def test_parse_branch_selection(
     ],
 )
 def test_select_versions(branches: str, expected: list[str]) -> None:
-    versions: list[Version] = [PseudoBranch(name) for name in ("v1.0", "v2.0", "main")]
+    versions = [
+        Version("v1.0", "refs/tags/v1.0", "tag"),
+        Version("v2.0", "refs/tags/v2.0", "tag"),
+        Version("main", "refs/heads/main", "branch"),
+    ]
     include, exclude = parse_branch_selection(branches)
     selected = select_versions(versions, include, exclude, force=True)
     assert [version.name for version in selected] == expected

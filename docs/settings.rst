@@ -58,13 +58,16 @@ Relative paths for ``--git-root``, ``--output``, and ``--local-conf`` are relati
 
 .. option:: -b <branch names>, --branch <branch names>
 
-    Select branches and tags by name or shell-style pattern. Separate patterns with
+    Select local branches and tags by name or shell-style pattern. Separate patterns with
     commas, spaces or ``|``. Prefix a pattern with ``-`` to exclude matching versions.
-    Exclusions apply last. With only exclusions, the builder starts with all branches and tags.
+    Exclusions apply last. With only exclusions, the builder starts with all local branches and tags.
 
-    Example: ``sphinx-versioned --branch="main, v1.0, v2.0"``
+    The builder pins commits before prebuilding.
+    It checks out local branches by name and stops if a branch has moved; other versions build on a detached HEAD.
 
-    ``sphinx-versioned --branch="main, -v*"``
+    ``sphinx-versioned --branch="main, v1.0, v2.0"`` builds three named versions.
+
+    ``sphinx-versioned --branch="-v*"`` excludes all names starting with ``v``.
 
 .. option:: -m <branch name>, --main-branch <branch name>
 
@@ -94,7 +97,13 @@ Relative paths for ``--git-root``, ``--output``, and ``--local-conf`` are relati
 
 .. option:: --force
 
-    Force branch selection. Use this option to build detached head/commits. Default is `False`.
+    Allow arbitrary Git revisions and include the current detached HEAD in version discovery.
+    If Git cannot resolve a name, the builder looks for a fetched remote-tracking branch.
+    For example, ``sphinx-versioned --force --branch main,master`` can build local ``main``
+    and ``origin/master`` as ``master`` without creating a local branch.
+
+    If multiple remotes match, set Git's ``checkout.defaultRemote`` or specify
+    the remote explicitly with ``--force --branch origin/master``.
 
 .. option:: --version
 

@@ -13,7 +13,7 @@ from sphinx.errors import SphinxError
 
 from sphinx_versioned.lib import sphinx_environment
 from sphinx_versioned.sphinx_ import EventHandlers, prepare_assets
-from sphinx_versioned.versions import BuiltVersions, GitVersions, PseudoBranch, Version, version_index_url
+from sphinx_versioned.versions import BuiltVersions, GitVersions, Version, version_index_url
 
 log = logging.getLogger(__name__)
 
@@ -72,7 +72,7 @@ def select_versions(
             selected.update((name, available[name]) for name in matches)
         elif force:
             log.warning("Forcing build for branch `%s`", pattern)
-            selected[pattern] = PseudoBranch(pattern)
+            selected[pattern] = Version(pattern, pattern, "revision")
         else:
             log.error("Branch not found: `%s`; use --force to force the build", pattern)
 
@@ -81,8 +81,8 @@ def select_versions(
             del selected[name]
 
     if conflicts := collisions & selected.keys():
-        refs = ", ".join(f"refs/heads/{name} and refs/tags/{name}" for name in sorted(conflicts))
-        _fail(f"Conflicting output directories for {refs}. Exclude or rename the conflicting refs.")
+        refs = ", ".join(version.ref for version in versions if version.name in conflicts)
+        _fail(f"Conflicting output directories for {refs}. Exclude or select the conflicting refs.")
 
     return list(selected.values())
 
@@ -114,12 +114,13 @@ class VersionedDocs:
         self.config = config
         self._handle_paths()
 
-        self._versions_to_pre_build = select_versions(
+        selected = select_versions(
             self.versions.all_versions,
             config.get("select_branches"),
             config.get("exclude_branches"),
             self.force_branches,
         )
+        self._versions_to_pre_build = self.versions.pin_revisions(selected)
         self._versions_to_build: list[Version] = []
         log.info("selected branches: %s", [x.name for x in self._versions_to_pre_build])
 
@@ -293,21 +294,22 @@ class VersionedDocs:
             encoding="utf-8",
         )
 
-    def _build(self, name: str, target: str, handlers: EventHandlers | None = None) -> None:
+    def _build(self, version: Version, target: str, handlers: EventHandlers | None = None) -> None:
         """Internal build method which carries out the pre-build or build
         inside a temporary directory.
 
         Parameters
         ----------
-        name : :class:`str`
-            Name of the branch, tag or commit to build.
+        version : :class:`Version`
+            Branch, tag or revision to build, with its pinned commit.
         target : :class:`str`
             Temporary output directory.
         handlers : :class:`~sphinx_versioned.sphinx_.EventHandlers` or None
             Sphinx event handlers for the version selector. Omit for a pre-build.
         """
         # A checkout can remove --chdir, so switch revisions from the repository root.
-        with chdir(self.versions.repo.working_dir), self.versions.checked_out(name):
+        name = version.name
+        with chdir(self.versions.repo.working_dir), self.versions.checked_out(version):
             if not self.chdir.is_dir():
                 log.error("Working directory missing in %s: %s", name, self.chdir)
                 raise SphinxError
@@ -333,7 +335,6 @@ class VersionedDocs:
         The method carries out the transaction via the internal build method
         :meth:`~sphinx_versioned.build.VersionedDocs._build`.
         """
-        self.versions.pin_revisions(self._versions_to_pre_build)
         if not self.prebuild_branches:
             self._versions_to_build = self._versions_to_pre_build
             return
@@ -343,7 +344,7 @@ class VersionedDocs:
             log.info("Pre-building %s", version.name)
             try:
                 with TemporaryDirectory(suffix="sphinx_versioned") as target:
-                    self._build(version.name, target)
+                    self._build(version, target)
             except SphinxError:
                 if self.config.get("fail_on_warning"):
                     _fail(f"Pre-build failed for {version.name}")
@@ -381,7 +382,7 @@ class VersionedDocs:
                     assets_dir=assets_dir,
                 )
                 try:
-                    self._build(version.name, target, handlers)
+                    self._build(version, target, handlers)
                 except SphinxError:
                     log.error("Build failed for %s", version.name)
                     raise SystemExit(-1)

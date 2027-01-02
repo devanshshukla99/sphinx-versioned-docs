@@ -10,7 +10,7 @@ from sphinx.cmd.build import build_main
 
 from sphinx_versioned.lib import sphinx_environment
 from sphinx_versioned.sphinx_ import EventHandlers
-from sphinx_versioned.versions import BuiltVersions, PseudoBranch
+from sphinx_versioned.versions import BuiltVersions, Version
 
 
 def build_docs(tmp_path: Path, builder: str = "html", config: str = "") -> Path:
@@ -19,7 +19,7 @@ def build_docs(tmp_path: Path, builder: str = "html", config: str = "") -> Path:
     (source / "conf.py").write_text(f"project = 'Example'\n{config}")
     (source / "index.rst").write_text("Example\n=======\n")
     output = tmp_path / "out"
-    handlers = EventHandlers("main", BuiltVersions([PseudoBranch("main")]))
+    handlers = EventHandlers("main", BuiltVersions([Version("main", "refs/heads/main", "branch")]))
 
     with sphinx_environment(handlers):
         assert build_main(["-q", "-W", "-b", builder, str(source), str(output)]) == 0

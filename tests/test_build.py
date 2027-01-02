@@ -9,14 +9,15 @@ import git
 import pytest
 from bs4 import BeautifulSoup
 from sphinx import application, config
+from sphinx.cmd.build import build_main
 from typer.testing import CliRunner
 
 from sphinx_versioned import __version__
-from sphinx_versioned.build import BuildConfig, VersionedDocs
+from sphinx_versioned.build import BuildConfig, VersionedDocs, select_versions
 from sphinx_versioned.cli import app, show_version
 from sphinx_versioned.lib import ConfigInject
 from sphinx_versioned.sphinx_ import PACKAGE_DIR
-from sphinx_versioned.versions import BuiltVersions, GitVersions
+from sphinx_versioned.versions import BuiltVersions, GitVersions, Version
 
 Project = tuple[git.Repo, BuildConfig]
 
@@ -57,6 +58,11 @@ def project(tmp_path: Path) -> Project:
 
 def parse_html(path: Path) -> BeautifulSoup:
     return BeautifulSoup(path.read_text(encoding="utf-8"), "html.parser")
+
+
+def pinned_branch(repo: git.Repo, name: str) -> Version:
+    branch = repo.heads[name]
+    return Version(name, branch.path, "branch", branch.commit.hexsha)
 
 
 def assert_build_fails(options: BuildConfig) -> None:
@@ -134,10 +140,11 @@ def test_checkout_rejects_option_like_tag(project: Project, tmp_path: Path) -> N
     assert page.read_text() == "Draft\n=====\n"
 
 
-def test_rejects_option_like_starting_branch_before_checkout(project: Project, tmp_path: Path) -> None:
+@pytest.mark.parametrize("name", ["-f", "@"])
+def test_rejects_unsafe_branch(project: Project, tmp_path: Path, name: str) -> None:
     repo, options = project
-    repo.git.update_ref("refs/heads/-f", "HEAD")
-    repo.git.symbolic_ref("HEAD", "refs/heads/-f")
+    repo.git.update_ref(f"refs/heads/{name}", "HEAD")
+    repo.git.symbolic_ref("HEAD", f"refs/heads/{name}")
     page = tmp_path / "docs" / "index.rst"
     page.write_text("Draft\n=====\n")
     versions = GitVersions(options["git_root"], force_branches=False)
@@ -145,33 +152,19 @@ def test_rejects_option_like_starting_branch_before_checkout(project: Project, t
     with (
         patch.object(versions, "checkout") as checkout,
         pytest.raises(SystemExit) as exc,
-        versions.checked_out("release"),
+        versions.checked_out(pinned_branch(repo, "release")),
     ):
         pytest.fail("Build started on an unsafe branch")
 
     assert exc.value.code == 1
     checkout.assert_not_called()
-    assert repo.active_branch.name == "-f"
+    assert repo.active_branch.name == name
     assert page.read_text() == "Draft\n=====\n"
 
-
-def test_rejects_ambiguous_branch_before_checkout(project: Project) -> None:
-    repo, options = project
-    repo.git.checkout("-b", "@", "release")
-    versions = GitVersions(options["git_root"], force_branches=False)
-
-    with (
-        patch.object(versions, "checkout") as checkout,
-        pytest.raises(SystemExit),
-        versions.checked_out("main"),
-    ):
-        pytest.fail("Build started on an ambiguous branch")
-    checkout.assert_not_called()
-    assert repo.active_branch.name == "@"
-
     repo.git.checkout("main")
-    with pytest.raises(SystemExit), versions.checked_out("@"):
-        pytest.fail("Git interpreted @ as HEAD")
+    with pytest.raises(SystemExit), versions.checked_out(pinned_branch(repo, name)):
+        pytest.fail("Git interpreted an unsafe branch name")
+
     assert repo.active_branch.name == "main"
 
 
@@ -194,7 +187,7 @@ def test_restores_detached_commit_with_matching_branch(project: Project) -> None
     repo.create_head(original.hexsha, "main")
     versions = GitVersions(options["git_root"], force_branches=False)
 
-    with versions.checked_out("main"):
+    with versions.checked_out(pinned_branch(repo, "main")):
         assert repo.active_branch.name == "main"
 
     assert repo.head.is_detached
@@ -290,6 +283,137 @@ def test_editable_install_builds_revision_without_package(project: Project, tmp_
     asset = "_static/_rst_properties.css"
     assert (output / asset).read_bytes() == (PACKAGE_DIR / asset).read_bytes()
     assert repo.active_branch.name == "main"
+
+
+@pytest.fixture
+def clone(project: Project, tmp_path: Path) -> Project:
+    source, options = project
+    root = tmp_path / "clone"
+    options.update(git_root=root, local_conf=root / "docs/conf.py")
+    return source.clone(root), options
+
+
+@pytest.mark.parametrize("force", [False, True])
+def test_selects_only_local_branches(clone: Project, force: bool) -> None:
+    _, options = clone
+    available = GitVersions(options["git_root"], force_branches=force).all_versions
+
+    assert available == [Version("main", "refs/heads/main", "branch")]
+    assert select_versions(available, force=force) == available
+    assert select_versions(available, ["*"], force=force) == available
+    assert not select_versions(available, ["rel*", "release", "origin/release"])
+
+
+def test_force_builds_remote_branch(clone: Project, tmp_path: Path) -> None:
+    repo, options = clone
+    assert "release" not in repo.heads
+
+    VersionedDocs({**options, "force_branches": True})
+
+    assert (tmp_path / "output/release/index.html").is_file()
+    assert repo.active_branch.name == "main"
+    assert "release" not in repo.heads
+
+
+def test_force_disambiguates_remote_branch(clone: Project, caplog: pytest.LogCaptureFixture) -> None:
+    repo, options = clone
+    repo.create_remote("other", ".")
+    repo.git.update_ref("refs/remotes/other/release", "main")
+    options.update(force_branches=True)
+
+    repo.git.config("checkout.defaultRemote", "unmatched")
+    assert_build_fails(options)
+
+    assert "Ambiguous remote branch 'release'" in caplog.text
+    assert "origin/release" in caplog.text
+    assert "other/release" in caplog.text
+
+    repo.git.config("checkout.defaultRemote", "other")
+    options.update(select_branches=["release", "origin/release"])
+    docs = VersionedDocs(options, debug=True)
+
+    assert docs._versions_to_pre_build == [
+        Version("release", "refs/remotes/other/release", "branch", repo.head.commit.hexsha),
+        Version("origin/release", "origin/release", "revision", repo.commit("origin/release").hexsha),
+    ]
+
+
+def test_pins_selected_refs_before_prebuild(project: Project) -> None:
+    repo, options = project
+    repo.create_remote("origin", ".")
+
+    repo.git.update_ref("refs/remotes/origin/release", "main")
+    repo.git.update_ref("refs/remotes/origin/stable", "release")
+
+    with repo.git.custom_environment(GIT_COMMITTER_NAME="Test", GIT_COMMITTER_EMAIL="test@example.org"):
+        repo.git.tag("--no-sign", "-a", "v1", "release", "-m", "Release")
+
+    repo.git.update_ref("refs/tags/blob", "HEAD:docs/index.rst")
+    initial = repo.heads.release.commit.hexsha
+
+    options.update(force_branches=True, select_branches=["release", "stable", "v1"], prebuild_branches=True)
+    docs = VersionedDocs(options, debug=True)
+
+    # Move both refs to the broken configuration after selection.
+    repo.git.update_ref("refs/remotes/origin/stable", "main")
+    repo.git.update_ref("refs/tags/v1", "main")
+    branches: list[str] = []
+
+    def build(argv: tuple[str, ...]) -> int:
+        assert repo.head.commit.hexsha == initial
+        branches.append(repo.git.branch("--show-current"))
+        return build_main(argv)
+
+    with patch("sphinx_versioned.build.build_main", build):
+        docs.prebuild()
+        docs.build()
+
+    assert branches == ["release", "", ""] * 2
+    assert docs._built_version == [
+        Version("release", "refs/heads/release", "branch", initial),
+        Version("stable", "refs/remotes/origin/stable", "branch", initial),
+        Version("v1", "refs/tags/v1", "tag", initial),
+    ]
+    assert repo.active_branch.name == "main"
+
+
+@pytest.mark.parametrize("branch", ["main", "release"])
+def test_rejects_moved_local_branch(project: Project, branch: str) -> None:
+    repo, options = project
+    versions = GitVersions(options["git_root"], force_branches=False)
+    pinned = pinned_branch(repo, branch)
+    new_commit = repo.index.commit("Advance main")
+    repo.git.update_ref(pinned.ref, new_commit.hexsha)
+
+    with pytest.raises(SystemExit), versions.checked_out(pinned):
+        pytest.fail("Build started after the branch moved")
+    assert repo.active_branch.name == "main"
+    assert repo.head.commit == new_commit
+
+
+def test_deleted_local_branch_is_not_recreated(clone: Project) -> None:
+    repo, options = clone
+    repo.create_head("release", "origin/release")
+    versions = GitVersions(options["git_root"], force_branches=False)
+    release = pinned_branch(repo, "release")
+    repo.delete_head("release")
+
+    with pytest.raises(SystemExit), versions.checked_out(release):
+        pytest.fail("Build started after the branch was deleted")
+    assert repo.active_branch.name == "main"
+    assert "release" not in repo.heads
+
+
+def test_active_branch_keeps_uncommitted_docs(project: Project, tmp_path: Path) -> None:
+    repo, options = project
+    repo.git.checkout("release")
+    (tmp_path / "docs/index.rst").write_text("Local draft\n===========\n")
+
+    VersionedDocs(options)
+
+    assert "Local draft" in (tmp_path / "output/release/index.html").read_text()
+    assert repo.active_branch.name == "release"
+    assert repo.is_dirty()
 
 
 def test_force_builds_revision(project: Project, tmp_path: Path) -> None:

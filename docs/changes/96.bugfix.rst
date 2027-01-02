@@ -1,0 +1,6 @@
+If Git cannot resolve a revision directly, ``--force`` now looks for a matching
+remote-tracking branch and builds it without creating a local branch.
+Default builds and wildcard patterns still select only local branches and tags.
+
+Prebuilds and final builds now use the same pinned commits.
+The builder checks out local branches by name and stops if a branch has moved since pinning.
