@@ -99,6 +99,15 @@ def main(
             rich_help_panel="Compatibility",
         ),
     ] = False,
+    fail_on_warning: Annotated[
+        bool,
+        Option(
+            "--fail-on-warning",
+            "-W",
+            help="Treat Sphinx warnings as errors and abort on failed prebuilds.",
+            rich_help_panel="Build",
+        ),
+    ] = False,
     quiet: Annotated[bool, Option(help="Suppress Sphinx build output.", rich_help_panel="Logging")] = True,
     verbose: Annotated[
         bool,
@@ -138,6 +147,7 @@ def main(
             exclude_branches=exclude_branches,
             main_branch=main_branch,
             floating_badge=floating_badge,
+            fail_on_warning=fail_on_warning,
             quiet=quiet,
             verbose=verbose,
             force_branches=force_branches,

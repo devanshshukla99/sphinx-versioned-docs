@@ -1,7 +1,6 @@
 2.0 (2027-01-02)
 =================================
 
-
 This release modernizes the project's build infrastructure, CLI, and version selector.
 It introduces native theme integrations, safer checkout and build operations, and updated Python and Sphinx requirements.
 
@@ -12,8 +11,7 @@ Backwards Incompatible Changes
 
 - The project now supports Python 3.11 through 3.14. (`#84 <https://github.com/devanshshukla99/sphinx-versioned-docs/pull/84>`__)
 - Sphinx 9.0.4 or later and Typer 0.25.1 or later are required. (`#87 <https://github.com/devanshshukla99/sphinx-versioned-docs/pull/87>`__)
-- CLI changes
-  ===========
+- **CLI changes**
 
   The following command-line options have been renamed or removed.
   Update existing commands and CI configurations accordingly.
@@ -39,6 +37,8 @@ Features
 - The JavaScript-based version selector has been replaced with a native HTML menu. (`#93 <https://github.com/devanshshukla99/sphinx-versioned-docs/pull/93>`__)
 - The version selector now integrates with PyData Sphinx Theme, Sphinx Book Theme, Furo, Alabaster, Shibuya, Sphinx Immaterial and Sphinx Awesome.
   Other themes without a dedicated integration use a floating badge. (`#93 <https://github.com/devanshshukla99/sphinx-versioned-docs/pull/93>`__)
+- Use ``-W`` or ``--fail-on-warning`` to treat Sphinx warnings as errors and stop the build if a prebuild or final build fails.
+  By default, warnings remain non-fatal. (`#95 <https://github.com/devanshshukla99/sphinx-versioned-docs/pull/95>`__)
 
 
 Bug Fixes

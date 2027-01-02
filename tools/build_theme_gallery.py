@@ -1,5 +1,6 @@
 """Build the theme gallery from a disposable repository with one branch per theme."""
 
+import argparse
 import os
 import shutil
 import subprocess
@@ -41,7 +42,7 @@ def create_theme_branches(root: Path) -> None:
             repo.create_head(theme, commit)
 
 
-def build_gallery(workspace: Path) -> Path:
+def build_gallery(workspace: Path, *, fail_on_warning: bool = False) -> Path:
     root = workspace / "repo"
     output = workspace / "gallery"
     create_theme_branches(root)
@@ -54,6 +55,7 @@ def build_gallery(workspace: Path) -> Path:
             sys.executable,
             "-m",
             "sphinx_versioned",
+            *(["-W"] if fail_on_warning else []),
             "--no-prebuild",
             "--main-branch",
             THEMES[0],
@@ -91,7 +93,7 @@ def validate_gallery(output: Path) -> None:
                     raise RuntimeError(f"Missing link to {branch} in {path}")
 
 
-def publish_gallery() -> None:
+def publish_gallery(*, fail_on_warning: bool = False) -> None:
     if OUTPUT.is_symlink() or (OUTPUT.exists() and not OUTPUT.is_dir()):
         raise ValueError(f"Expected a gallery directory: {OUTPUT}")
 
@@ -104,7 +106,7 @@ def publish_gallery() -> None:
 
     with TemporaryDirectory(dir=OUTPUT.parent) as directory:
         workspace = Path(directory)
-        staged = build_gallery(workspace)
+        staged = build_gallery(workspace, fail_on_warning=fail_on_warning)
         validate_gallery(staged)
         previous = workspace / "previous"
         if OUTPUT.exists():
@@ -120,4 +122,7 @@ def publish_gallery() -> None:
 
 
 if __name__ == "__main__":
-    publish_gallery()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("-W", "--fail-on-warning", action="store_true", help="Fail on Sphinx warnings.")
+
+    publish_gallery(fail_on_warning=parser.parse_args().fail_on_warning)
