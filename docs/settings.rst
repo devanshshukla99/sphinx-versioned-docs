@@ -58,13 +58,16 @@ Relative paths for ``--git-root``, ``--output``, and ``--local-conf`` are relati
 
 .. option:: -b <branch names>, --branch <branch names>
 
-    Select branches and tags by name or shell-style pattern. Separate patterns with
+    Select local branches and tags by name or shell-style pattern. Separate patterns with
     commas, spaces or ``|``. Prefix a pattern with ``-`` to exclude matching versions.
-    Exclusions apply last. With only exclusions, the builder starts with all branches and tags.
+    Exclusions apply last. With only exclusions, the builder starts with all local branches and tags.
 
-    Example: ``sphinx-versioned --branch="main, v1.0, v2.0"``
+    The builder pins commits before prebuilding.
+    It checks out local branches by name and stops if a branch has moved; other versions build on a detached HEAD.
 
-    ``sphinx-versioned --branch="main, -v*"``
+    ``sphinx-versioned --branch="main, v1.0, v2.0"`` builds three named versions.
+
+    ``sphinx-versioned --branch="-v*"`` excludes all names starting with ``v``.
 
 .. option:: -m <branch name>, --main-branch <branch name>
 

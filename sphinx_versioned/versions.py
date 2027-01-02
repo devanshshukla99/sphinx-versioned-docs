@@ -5,8 +5,9 @@ os.environ["GIT_PYTHON_REFRESH"] = "quiet"
 
 from collections.abc import Generator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
+from typing import Literal
 from urllib.parse import quote
 
 import git
@@ -14,23 +15,26 @@ import git
 log = logging.getLogger(__name__)
 
 
-@dataclass(repr=False, eq=False)
-class PseudoBranch:
-    """Class to generate a branch/pseudo-branch for git detached head/commit.
+@dataclass(frozen=True)
+class Version:
+    """A public version name and the Git ref or expression it represents.
 
     Parameters
     ----------
     name : :class:`str`
-        Branch/pseudo-branch name.
+        Name of the version in the selector and output directory.
+    ref : :class:`str`
+        Full Git ref or revision expression.
+    kind : :class:`str`
+        One of ``branch``, ``tag`` or ``revision``.
+    sha : :class:`str` or None
+        Commit hash, or ``None`` until the revision is pinned.
     """
 
     name: str
-
-    def __repr__(self) -> str:
-        return self.name
-
-
-Version = git.Reference | PseudoBranch
+    ref: str
+    kind: Literal["branch", "tag", "revision"]
+    sha: str | None = None
 
 
 def version_index_url(name: str) -> str:
@@ -56,7 +60,7 @@ class BuiltVersions:
         self.tags: dict[str, str] = {}
         output_root = "../" * max(1, len(Path(current_version).parts))
         for version in versions:
-            links = self.tags if isinstance(version, git.TagReference) else self.branches
+            links = self.tags if version.kind == "tag" else self.branches
             links[version.name] = output_root + version_index_url(version.name)
 
 
@@ -83,83 +87,102 @@ class GitVersions:
                 msg = "The git repository is bare. Add some commits then try again!"
                 raise ValueError(msg)
 
-        self.all_versions: list[Version] = [*self.repo.tags, *self.repo.branches]
-        self._pinned_revisions: dict[str, str] = {}
+        self.all_versions = [
+            *(Version(tag.name, tag.path, "tag") for tag in self.repo.tags),
+            *(Version(branch.name, branch.path, "branch") for branch in self.repo.branches),
+        ]
 
         if self.repo.head.is_detached and force_branches:
             self.all_versions.append(self.active_branch)
 
         log.debug("Found versions: %s", [x.name for x in self.all_versions])
 
-    def pin_revisions(self, versions: list[Version]) -> None:
-        """Pin tags by full ref and resolve forced expressions before HEAD changes."""
-        for version in versions:
-            if isinstance(version, git.Head):
-                continue
+    def _resolve_revision(self, version: Version) -> Version:
+        ref = version.ref
+        if version.kind == "revision":
+            # Keep Git expressions intact. Appending ^{commit} would change :/message.
+            ref = self.repo.git.rev_parse("--verify", "--end-of-options", ref)
 
+        # Peel annotated tags and verify that the exact ref leads to a commit.
+        sha = self.repo.git.rev_parse("--verify", "--end-of-options", f"{ref}^{{commit}}")
+        return replace(version, sha=sha)
+
+    def pin_revisions(self, versions: list[Version]) -> list[Version]:
+        """Pin branches and tags by full ref and resolve forced expressions before HEAD changes."""
+        pinned: list[Version] = []
+        for version in versions:
             try:
-                if isinstance(version, PseudoBranch):
-                    # Appending ^{commit} would change the search pattern for :/message.
-                    oid = self.repo.git.rev_parse("--verify", "--end-of-options", version.name)
-                    commit = self.repo.commit(oid)
-                else:
-                    commit = version.commit
-                self._pinned_revisions[version.name] = commit.hexsha
+                pinned.append(self._resolve_revision(version))
             except (git.GitCommandError, ValueError) as error:
                 log.error("Cannot resolve %s to a commit: %s", version.name, error)
                 raise SystemExit(1)
 
+        return pinned
+
     def checkout(self, name: str, *, detach: bool = False) -> None:
-        """Check out the branch/tag by its ``name``.
+        """Check out the branch or commit specified by ``name``.
 
         Parameters
         ----------
         name : :class:`str`
-            Name of the branch/tag or commit to check out.
+            Name of the local branch or commit hash to check out.
         detach : :class:`bool`
-            Restore a detached HEAD using the commit hash in ``name``.
+            Detach HEAD at the commit hash in ``name``.
         """
-        oid = name if detach else self._pinned_revisions.get(name)
-
-        # Git interprets a bare `@` as `HEAD` even when `refs/heads/@` exists
-        if name.startswith("-") or (name == "@" and not oid):
+        if name.startswith("-") or name == "@":
             log.error("Invalid revision: %s", name)
             raise SystemExit(1)
 
         log.debug("Checking out: `%s`", name)
         try:
-            # Older revisions may track files that are now ignored, including published docs.
-            revision = ("--detach", f"{oid}^{{commit}}") if oid else (name,)
-            # A trailing -- prevents Git from treating a missing revision as a tracked path.
+            # Never recreate a deleted local branch from a remote-tracking ref.
+            revision = ("--detach", f"{name}^{{commit}}") if detach else ("--no-guess", name)
+            # Protect ignored output and prevent Git from interpreting revisions as paths.
             self.repo.git.checkout("--no-overwrite-ignore", *revision, "--")
         except git.GitCommandError as error:
             log.error("Cannot check out %s: %s", name, error.stderr)
             raise SystemExit(1)
 
     @contextmanager
-    def checked_out(self, name: str) -> Generator[None]:
+    def checked_out(self, version: Version) -> Generator[None]:
         """Restore the original branch or detached commit even if the build fails."""
         original = self.active_branch
-
         if original.name.startswith("-") or original.name == "@":
             log.error("Cannot safely restore the current branch: %s", original.name)
             raise SystemExit(1)
 
-        detached = isinstance(original, PseudoBranch)
+        if version.sha is None:
+            raise ValueError(f"Unresolved version: {version.name}")
+
+        local = version.kind == "branch" and version.ref.startswith("refs/heads/")
         try:
-            # A failing post-checkout hook can report an error after HEAD has changed.
-            self.checkout(name)
+            if not local:
+                self.checkout(version.sha, detach=True)
+            elif version.ref != original.ref:
+                self.checkout(version.ref.removeprefix("refs/heads/"))
+                if self.active_branch.ref != version.ref:
+                    log.error("Expected local branch %s after checkout", version.ref)
+                    raise SystemExit(1)
+
+            actual = self.repo.head.commit.hexsha
+            if actual != version.sha:
+                log.error("Expected %s at %s, but HEAD is at %s", version.name, version.sha, actual)
+                raise SystemExit(1)
             yield
         finally:
-            if self.repo.head.is_detached != detached or self.active_branch.name != original.name:
-                self.checkout(original.name, detach=detached)
+            # A failing post-checkout hook can report an error after HEAD has changed.
+            if self.active_branch.ref != original.ref:
+                self.checkout(original.name, detach=original.kind == "revision")
 
     @property
     def active_branch(self) -> Version:
         """Property to get the currently active branch.
 
-        For a detached HEAD, return a :class:`PseudoBranch` with the commit hash.
+        For a detached HEAD, return a :class:`Version` with the commit hash.
         """
         if self.repo.head.is_detached:
-            return PseudoBranch(self.repo.head.commit.hexsha)
-        return self.repo.active_branch
+            sha = self.repo.head.commit.hexsha
+            return Version(sha, sha, "revision")
+
+        branch = self.repo.active_branch
+        return Version(branch.name, branch.path, "branch")
