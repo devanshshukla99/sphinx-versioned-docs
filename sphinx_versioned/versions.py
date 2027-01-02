@@ -97,11 +97,40 @@ class GitVersions:
 
         log.debug("Found versions: %s", [x.name for x in self.all_versions])
 
+    def _find_remote_branch(self, name: str) -> git.RemoteReference | None:
+        """Match a short branch name against fetched refs of configured remotes."""
+        matches = {
+            remote.name: ref
+            for remote in self.repo.remotes
+            for ref in remote.refs
+            if ref.path == f"refs/remotes/{remote.name}/{name}"
+        }
+
+        if len(matches) <= 1:
+            return next(iter(matches.values()), None)
+
+        with self.repo.config_reader() as config:
+            default_remote = config.get_value("checkout", "defaultRemote", "")
+
+        if default_remote in matches:
+            return matches[default_remote]
+
+        candidates = ", ".join(ref.name for ref in matches.values())
+        raise ValueError(f"Ambiguous remote branch {name!r}: {candidates}")
+
     def _resolve_revision(self, version: Version) -> Version:
         ref = version.ref
         if version.kind == "revision":
             # Keep Git expressions intact. Appending ^{commit} would change :/message.
-            ref = self.repo.git.rev_parse("--verify", "--end-of-options", ref)
+            try:
+                ref = self.repo.git.rev_parse("--verify", "--end-of-options", ref)
+            except git.GitCommandError:
+                remote = self._find_remote_branch(ref)
+                if remote is None:
+                    raise
+
+                ref = remote.path
+                version = replace(version, ref=ref, kind="branch")
 
         # Peel annotated tags and verify that the exact ref leads to a commit.
         sha = self.repo.git.rev_parse("--verify", "--end-of-options", f"{ref}^{{commit}}")

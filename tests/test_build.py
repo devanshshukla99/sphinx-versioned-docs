@@ -9,6 +9,7 @@ import git
 import pytest
 from bs4 import BeautifulSoup
 from sphinx import application, config
+from sphinx.cmd.build import build_main
 from typer.testing import CliRunner
 
 from sphinx_versioned import __version__
@@ -301,6 +302,79 @@ def test_selects_only_local_branches(clone: Project, force: bool) -> None:
     assert select_versions(available, force=force) == available
     assert select_versions(available, ["*"], force=force) == available
     assert not select_versions(available, ["rel*", "release", "origin/release"])
+
+
+def test_force_builds_remote_branch(clone: Project, tmp_path: Path) -> None:
+    repo, options = clone
+    assert "release" not in repo.heads
+
+    VersionedDocs({**options, "force_branches": True})
+
+    assert (tmp_path / "output/release/index.html").is_file()
+    assert repo.active_branch.name == "main"
+    assert "release" not in repo.heads
+
+
+def test_force_disambiguates_remote_branch(clone: Project, caplog: pytest.LogCaptureFixture) -> None:
+    repo, options = clone
+    repo.create_remote("other", ".")
+    repo.git.update_ref("refs/remotes/other/release", "main")
+    options.update(force_branches=True)
+
+    repo.git.config("checkout.defaultRemote", "unmatched")
+    assert_build_fails(options)
+
+    assert "Ambiguous remote branch 'release'" in caplog.text
+    assert "origin/release" in caplog.text
+    assert "other/release" in caplog.text
+
+    repo.git.config("checkout.defaultRemote", "other")
+    options.update(select_branches=["release", "origin/release"])
+    docs = VersionedDocs(options, debug=True)
+
+    assert docs._versions_to_pre_build == [
+        Version("release", "refs/remotes/other/release", "branch", repo.head.commit.hexsha),
+        Version("origin/release", "origin/release", "revision", repo.commit("origin/release").hexsha),
+    ]
+
+
+def test_pins_selected_refs_before_prebuild(project: Project) -> None:
+    repo, options = project
+    repo.create_remote("origin", ".")
+
+    repo.git.update_ref("refs/remotes/origin/release", "main")
+    repo.git.update_ref("refs/remotes/origin/stable", "release")
+
+    with repo.git.custom_environment(GIT_COMMITTER_NAME="Test", GIT_COMMITTER_EMAIL="test@example.org"):
+        repo.git.tag("--no-sign", "-a", "v1", "release", "-m", "Release")
+
+    repo.git.update_ref("refs/tags/blob", "HEAD:docs/index.rst")
+    initial = repo.heads.release.commit.hexsha
+
+    options.update(force_branches=True, select_branches=["release", "stable", "v1"], prebuild_branches=True)
+    docs = VersionedDocs(options, debug=True)
+
+    # Move both refs to the broken configuration after selection.
+    repo.git.update_ref("refs/remotes/origin/stable", "main")
+    repo.git.update_ref("refs/tags/v1", "main")
+    branches: list[str] = []
+
+    def build(argv: tuple[str, ...]) -> int:
+        assert repo.head.commit.hexsha == initial
+        branches.append(repo.git.branch("--show-current"))
+        return build_main(argv)
+
+    with patch("sphinx_versioned.build.build_main", build):
+        docs.prebuild()
+        docs.build()
+
+    assert branches == ["release", "", ""] * 2
+    assert docs._built_version == [
+        Version("release", "refs/heads/release", "branch", initial),
+        Version("stable", "refs/remotes/origin/stable", "branch", initial),
+        Version("v1", "refs/tags/v1", "tag", initial),
+    ]
+    assert repo.active_branch.name == "main"
 
 
 @pytest.mark.parametrize("branch", ["main", "release"])

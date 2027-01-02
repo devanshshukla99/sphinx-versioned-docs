@@ -97,7 +97,13 @@ Relative paths for ``--git-root``, ``--output``, and ``--local-conf`` are relati
 
 .. option:: --force
 
-    Force branch selection. Use this option to build detached head/commits. Default is `False`.
+    Allow arbitrary Git revisions and include the current detached HEAD in version discovery.
+    If Git cannot resolve a name, the builder looks for a fetched remote-tracking branch.
+    For example, ``sphinx-versioned --force --branch main,master`` can build local ``main``
+    and ``origin/master`` as ``master`` without creating a local branch.
+
+    If multiple remotes match, set Git's ``checkout.defaultRemote`` or specify
+    the remote explicitly with ``--force --branch origin/master``.
 
 .. option:: --version
 
