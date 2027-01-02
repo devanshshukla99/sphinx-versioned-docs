@@ -185,8 +185,11 @@ def test_restores_detached_commit_with_matching_branch(project: Project) -> None
 @pytest.mark.parametrize("detached", [False, True])
 def test_restores_head_after_post_checkout_failure(project: Project, tmp_path: Path, detached: bool) -> None:
     repo, options = project
+    options["use_worktree"] = False
+
     if detached:
         repo.git.checkout("--detach", "main")
+
     original = repo.head.commit
 
     repo.git.config("core.hooksPath", ".git/hooks")
@@ -198,8 +201,10 @@ def test_restores_head_after_post_checkout_failure(project: Project, tmp_path: P
     assert_build_fails(options)
 
     assert repo.head.is_detached is detached
+
     if not detached:
         assert repo.active_branch.name == "main"
+
     assert repo.head.commit == original
     assert not any((tmp_path / "output").iterdir())
 
@@ -233,6 +238,8 @@ def test_checkout_preserves_ignored_output(
     project: Project, tmp_path: Path, version: str, prebuild: bool
 ) -> None:
     repo, options = project
+    options["use_worktree"] = False
+
     repo.git.checkout("release")
     page = tmp_path / "output" / "main" / "index.html"
     page.parent.mkdir(parents=True)
@@ -293,7 +300,7 @@ def test_force_pins_previous_checkout(project: Project, prebuild: bool) -> None:
     builds: list[git.Commit] = []
 
     def build(argv: tuple[str, ...]) -> int:
-        builds.append(repo.head.commit)
+        builds.append(git.Repo(argv[0], search_parent_directories=True).head.commit)
         return 0
 
     options.update(force_branches=True, select_branches=["other", "@{-1}"], prebuild_branches=prebuild)
@@ -416,6 +423,8 @@ def test_rejects_output_symlinks(project: Project, tmp_path: Path, destination: 
 @pytest.mark.parametrize("destination", ["output", "output/release"])
 def test_checkout_introduces_output_symlink(project: Project, tmp_path: Path, destination: str) -> None:
     repo, options = project
+    options["use_worktree"] = False
+
     repo.git.checkout("release")
     link = tmp_path / destination
     link.parent.mkdir(exist_ok=True)
@@ -437,6 +446,8 @@ def test_checkout_introduces_output_symlink(project: Project, tmp_path: Path, de
 @pytest.mark.parametrize("destination", ["index.html", "release/index.html"])
 def test_rechecks_output_before_writing(project: Project, tmp_path: Path, destination: str) -> None:
     repo, options = project
+    options["use_worktree"] = False
+
     repo.create_head("other", "release")
     original = tmp_path / "original"
     original.write_text("Original")
@@ -609,8 +620,11 @@ def test_version_labels_are_escaped(project: Project, tmp_path: Path) -> None:
     assert [a.get_text() for a in html.select(".rst-other-versions a")] == [tag, branch]
 
 
-def test_nested_version_navigation(project: Project, tmp_path: Path) -> None:
+@pytest.mark.parametrize("use_worktree", [True, False])
+def test_nested_version_navigation(project: Project, tmp_path: Path, use_worktree: bool) -> None:
     repo, options = project
+    options["use_worktree"] = use_worktree
+
     repo.git.checkout("-b", "feature/#123", "release")
     guide = tmp_path / "docs" / "guide"
     guide.mkdir()
@@ -702,6 +716,87 @@ def test_chdir_removed_during_prebuild(project: Project, tmp_path: Path) -> None
     assert repo.active_branch.name == "release"
     assert [version.name for version in docs._built_version] == ["release"]
     assert (tmp_path / "output" / "release" / "index.html").is_file()
+
+
+@pytest.mark.parametrize("flag", [[], ["--worktree"], ["--checkout"]])
+def test_cli_source_mode(project: Project, tmp_path: Path, flag: list[str]) -> None:
+    repo, _ = project
+
+    repo.git.checkout("release")
+    docs = tmp_path / "docs"
+
+    (docs / "index.rst").write_text("Draft\n=====\n")
+    (docs / "conf.py").write_text("project = 'Local'\n")
+    (tmp_path / ".gitignore").write_text("docs/generated.rst\n")
+    (docs / "generated.rst").write_text(":orphan:\n\nGenerated\n=========\n")
+
+    repo.index.add([".gitignore"])
+    repo.index.commit("Ignore generated docs")
+    repo.index.add(["docs/index.rst"])
+
+    before = repo.git.status("--porcelain")
+    trees = repo.git.worktree("list", "--porcelain")
+
+    result = CliRunner().invoke(
+        app, ["--chdir", str(tmp_path), "-b", "release", "-m", "release", "-o", "output", *flag]
+    )
+
+    assert result.exit_code == 0, result.output
+    output = tmp_path / "output" / "release"
+    checkout = flag == ["--checkout"]
+    assert ("Draft" in parse_html(output / "index.html").get_text()) == checkout
+    assert (output / "generated.html").exists() == checkout
+    assert repo.active_branch.name == "release"
+    assert repo.git.worktree("list", "--porcelain") == trees
+    assert repo.git.status("--porcelain", "--", "docs") == before
+
+
+def test_worktree_pins_branch_across_passes(project: Project, tmp_path: Path) -> None:
+    repo, options = project
+    original = repo.heads.release.commit
+    roots: list[Path] = []
+
+    def build(argv: tuple[str, ...]) -> int:
+        root = Path(argv[0]).parent
+        roots.append(root)
+
+        assert root == Path.cwd()
+        assert root != tmp_path
+        assert git.Repo(root).head.is_detached
+        assert git.Repo(root).head.commit == original
+        assert repo.active_branch.name == "main"
+
+        repo.heads.release.set_commit("main")
+        return 0
+
+    with patch("sphinx_versioned.build.build_main", build):
+        VersionedDocs({**options, "chdir": tmp_path, "prebuild_branches": True})
+
+    assert len(roots) == 2
+    assert roots[0] != roots[1]
+    assert all(not root.exists() for root in roots)
+
+
+@pytest.mark.parametrize("failure", ["hook", "sphinx"])
+def test_worktree_failure_cleanup(project: Project, tmp_path: Path, failure: str) -> None:
+    repo, options = project
+    original = repo.git.worktree("list", "--porcelain")
+    if failure == "hook":
+        hooks = tmp_path / ".git" / "hooks"
+        hooks.mkdir(exist_ok=True)
+        repo.git.config("core.hooksPath", str(hooks))
+        hook = hooks / "post-checkout"
+        hook.write_bytes(b"#!/bin/sh\nexit 1\n")
+        hook.chmod(0o755)
+    else:
+        options["select_branches"] = ["main"]
+
+    with pytest.raises(SystemExit):
+        VersionedDocs(options)
+
+    assert repo.git.worktree("list", "--porcelain") == original
+    assert repo.active_branch.name == "main"
+    assert not any((tmp_path / "output").iterdir())
 
 
 def test_cli_version(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -825,7 +920,7 @@ def test_detached_prebuild_failure(project: Project, monkeypatch: pytest.MonkeyP
         asset = target / "readonly"
         asset.write_text("asset")
         asset.chmod(0o444)
-        return int(repo.head.commit == original)
+        return int(git.Repo(argv[0], search_parent_directories=True).head.commit == original)
 
     monkeypatch.setattr("sphinx_versioned.build.build_main", build)
     result = VersionedDocs({**options, "select_branches": ["main", "release"], "prebuild_branches": True})

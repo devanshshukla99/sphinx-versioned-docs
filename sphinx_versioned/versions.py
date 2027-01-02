@@ -7,6 +7,7 @@ from collections.abc import Generator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from urllib.parse import quote
 
 import git
@@ -91,10 +92,10 @@ class GitVersions:
 
         log.debug("Found versions: %s", [x.name for x in self.all_versions])
 
-    def pin_revisions(self, versions: list[Version]) -> None:
-        """Pin tags by full ref and resolve forced expressions before HEAD changes."""
+    def pin_revisions(self, versions: list[Version], *, include_branches: bool = False) -> None:
+        """Resolve revisions once, leaving branches attached for in-place checkouts."""
         for version in versions:
-            if isinstance(version, git.Head):
+            if isinstance(version, git.Head) and not include_branches:
                 continue
 
             try:
@@ -108,6 +109,32 @@ class GitVersions:
             except (git.GitCommandError, ValueError) as error:
                 log.error("Cannot resolve %s to a commit: %s", version.name, error)
                 raise SystemExit(1)
+
+    @contextmanager
+    def worktree(self, name: str) -> Generator[Path]:
+        """Build from a pinned commit without switching the caller's HEAD."""
+        with TemporaryDirectory(suffix="sphinx_versioned") as directory:
+            root = Path(directory) / "source"
+            try:
+                try:
+                    commit = self._pinned_revisions[name]
+                    self.repo.git.worktree("add", "--detach", str(root), f"{commit}^{{commit}}")
+
+                except git.GitCommandError as error:
+                    log.error("Cannot create worktree for %s at %s: %s", name, root, error.stderr)
+                    raise SystemExit(1) from error
+
+                yield root
+
+            finally:
+                # A failed post-checkout hook can leave a registered worktree.
+                if (root / ".git").exists():
+                    try:
+                        self.repo.git.worktree("remove", "--force", str(root))
+
+                    except git.GitCommandError as error:
+                        log.error("Cannot remove worktree at %s: %s", root, error.stderr)
+                        raise SystemExit(1) from error
 
     def checkout(self, name: str, *, detach: bool = False) -> None:
         """Check out the branch/tag by its ``name``.

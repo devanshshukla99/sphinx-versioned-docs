@@ -1,7 +1,9 @@
 import fnmatch
 import logging
+import os
 import shutil
-from contextlib import chdir
+from collections.abc import Generator
+from contextlib import chdir, contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory, mkdtemp
 from typing import Never, NotRequired, TypedDict
@@ -42,6 +44,7 @@ class BuildConfig(TypedDict):
     main_branch: NotRequired[str | None]
     select_branches: NotRequired[list[str] | None]
     exclude_branches: NotRequired[list[str] | None]
+    use_worktree: NotRequired[bool]
     prebuild_branches: NotRequired[bool]
     reset_intersphinx_mapping: NotRequired[bool]
     sphinx_compatibility: NotRequired[bool]
@@ -286,6 +289,28 @@ class VersionedDocs:
             encoding="utf-8",
         )
 
+    @contextmanager
+    def _source_paths(self, name: str) -> Generator[tuple[Path, Path]]:
+        """Provide the working directory and Sphinx source for this revision."""
+        root = Path(self.versions.repo.working_dir)
+        if not self.config.get("use_worktree", True):
+            # A checkout can remove --chdir, so switch revisions from the repository root.
+            with chdir(root), self.versions.checked_out(name):
+                yield self.chdir, self.local_conf.parent
+
+            return
+
+        with self.versions.worktree(name) as source:
+
+            def remap(path: Path) -> Path:
+                absolute = Path(os.path.abspath(path))
+                if absolute.is_relative_to(root):
+                    return source / absolute.relative_to(root)
+
+                return path
+
+            yield remap(self.chdir), remap(self.local_conf.parent)
+
     def _build(self, name: str, target: str, handlers: EventHandlers | None = None) -> None:
         """Internal build method which carries out the pre-build or build
         inside a temporary directory.
@@ -299,17 +324,16 @@ class VersionedDocs:
         handlers : :class:`~sphinx_versioned.sphinx_.EventHandlers` or None
             Sphinx event handlers for the version selector. Omit for a pre-build.
         """
-        # A checkout can remove --chdir, so switch revisions from the repository root.
-        with chdir(self.versions.repo.working_dir), self.versions.checked_out(name):
-            if not self.chdir.is_dir():
-                log.error("Working directory missing in %s: %s", name, self.chdir)
+        with self._source_paths(name) as (working_dir, docs_dir):
+            if not working_dir.is_dir():
+                log.error("Working directory missing in %s: %s", name, working_dir)
                 raise SphinxError
 
             with (
-                chdir(self.chdir),
+                chdir(working_dir),
                 sphinx_environment(handlers, self.config.get("sphinx_compatibility", False)),
             ):
-                if build_main((str(self.local_conf.parent), target, *self._additional_args)) != 0:
+                if build_main((str(docs_dir), target, *self._additional_args)) != 0:
                     raise SphinxError
 
                 if handlers is not None:
@@ -326,7 +350,9 @@ class VersionedDocs:
         The method carries out the transaction via the internal build method
         :meth:`~sphinx_versioned.build.VersionedDocs._build`.
         """
-        self.versions.pin_revisions(self._versions_to_pre_build)
+        self.versions.pin_revisions(
+            self._versions_to_pre_build, include_branches=self.config.get("use_worktree", True)
+        )
         if not self.prebuild_branches:
             self._versions_to_build = self._versions_to_pre_build
             return

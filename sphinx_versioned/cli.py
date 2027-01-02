@@ -71,6 +71,14 @@ def main(
     force_branches: Annotated[
         bool, Option("--force", help="Allow arbitrary Git revisions.", rich_help_panel="Version selection")
     ] = False,
+    use_worktree: Annotated[
+        bool,
+        Option(
+            "--worktree/--checkout",
+            help="Build committed files in temporary detached worktrees. Use --checkout to switch revisions in place.",
+            rich_help_panel="Build",
+        ),
+    ] = True,
     prebuild: Annotated[
         bool, Option(help="Pre-build docs to exclude failing versions.", rich_help_panel="Build")
     ] = True,
@@ -133,6 +141,7 @@ def main(
             local_conf=local_conf,
             reset_intersphinx_mapping=reset_intersphinx_mapping,
             sphinx_compatibility=sphinx_compatibility,
+            use_worktree=use_worktree,
             prebuild_branches=prebuild,
             select_branches=select_branches,
             exclude_branches=exclude_branches,

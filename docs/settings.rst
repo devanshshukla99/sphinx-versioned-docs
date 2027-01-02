@@ -51,6 +51,18 @@ Relative paths for ``--git-root``, ``--output``, and ``--local-conf`` are relati
 
     Support legacy extensions that call ``app.add_stylesheet()``.
 
+.. option:: --worktree, --checkout
+
+    By default, each prebuild and final build runs in a temporary Git worktree with a detached HEAD.
+    Both passes use the same commit for each version.
+    Local edits, untracked files and ignored files from your checkout are absent.
+    The builder publishes the HTML to the original output directory.
+
+    Use ``sphinx-versioned --checkout`` to switch revisions in your working tree and restore the starting branch or commit afterwards.
+
+    Python callers can select checkout mode with ``use_worktree=False`` in
+    ``BuildConfig``. The default is ``True``.
+
 .. option:: --prebuild, --no-prebuild
 
     Pre-build all versions to make sure ``sphinx-build`` has no issues and pass-on the successful builds to ``sphinx-versioned-docs``. Default is `True`.
