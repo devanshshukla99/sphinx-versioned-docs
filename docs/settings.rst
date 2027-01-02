@@ -71,7 +71,8 @@ Relative paths for ``--git-root``, ``--output``, and ``--local-conf`` are relati
 
 .. option:: --floating-badge, --badge
 
-    Turns the version selector menu into a floating badge. Default is `False`.
+    Forces the floating badge on all revisions. By default, the selector uses the
+    layout of each :ref:`supported theme <themes>` and falls back to a badge for other themes.
 
 .. option:: --quiet, --no-quiet
 

@@ -19,7 +19,10 @@ with (ROOT / "pyproject.toml").open("rb") as config:
     theme_packages = tomllib.load(config)["project"]["optional-dependencies"]["themes"]
 
 # Astropy registers its Sphinx theme under a different name.
-THEMES = tuple("bootstrap-astropy" if name == "astropy_sphinx_theme" else name for name in theme_packages)
+THEMES = tuple(
+    "bootstrap-astropy" if name == "astropy_sphinx_theme" else name.replace("-", "_")
+    for name in theme_packages
+)
 
 
 def create_theme_branches(root: Path) -> None:
@@ -42,6 +45,10 @@ def build_gallery(workspace: Path) -> Path:
     root = workspace / "repo"
     output = workspace / "gallery"
     create_theme_branches(root)
+
+    # The disposable checkout would otherwise import an older installed package
+    pythonpath = os.pathsep.join(filter(None, (str(ROOT), os.environ.get("PYTHONPATH"))))
+
     subprocess.run(
         [
             sys.executable,
@@ -54,7 +61,13 @@ def build_gallery(workspace: Path) -> Path:
             output,
         ],
         cwd=root,
-        env={**os.environ, "SOURCE_DATE_EPOCH": EPOCH, "PYTHONHASHSEED": "0", "TZ": "UTC"},
+        env={
+            **os.environ,
+            "PYTHONPATH": pythonpath,
+            "SOURCE_DATE_EPOCH": EPOCH,
+            "PYTHONHASHSEED": "0",
+            "TZ": "UTC",
+        },
         check=True,
     )
 

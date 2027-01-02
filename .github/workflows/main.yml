@@ -73,7 +73,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        toxenv: [sphinx_rtd_theme, astropy_sphinx_theme, alabaster, branch_selection]
+        toxenv: [sphinx_rtd_theme, astropy_sphinx_theme, alabaster, themes, branch_selection]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
