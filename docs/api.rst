@@ -2,48 +2,45 @@
 API documentation
 =================
 
-Entry application
------------------
+Both ``sphinx-versioned`` and ``python -m sphinx_versioned`` run the Typer app defined in :mod:`sphinx_versioned.cli`.
+See :ref:`settings` for command-line options and :ref:`themes` for version selector placement.
 
-Both ``sphinx-versioned`` and ``python -m sphinx_versioned`` run the Typer app
-defined in :mod:`sphinx_versioned.cli`.
+Command line
+============
 
 .. automodule:: sphinx_versioned.cli
     :members:
-    :private-members:
-    :show-inheritance:
+    :undoc-members:
+    :member-order: bysource
 
-
-Building workflow
------------------
+Build workflow
+==============
 
 .. automodule:: sphinx_versioned.build
     :members:
-    :private-members:
-    :show-inheritance:
+    :undoc-members:
+    :member-order: bysource
 
-Sphinx extension
-----------------
-
-The sphinx-extension is added by default on running ``sphinx-versioned`` to inject the versions flyout
-menu directly to the html files.
-
-.. automodule:: sphinx_versioned.sphinx_
-    :members:
-    :private-members:
-    :show-inheritance:
-
--------------------------------------------
-
-Utiliies/ Libraries
--------------------
+Git revisions and links
+=======================
 
 .. automodule:: sphinx_versioned.versions
     :members:
-    :private-members:
-    :show-inheritance:
+    :undoc-members:
+    :member-order: bysource
+
+Sphinx integration
+==================
+
+.. automodule:: sphinx_versioned.sphinx_
+    :members:
+    :undoc-members:
+    :member-order: bysource
+
+Configuration helpers
+=====================
 
 .. automodule:: sphinx_versioned.lib
     :members:
-    :private-members:
-    :show-inheritance:
+    :undoc-members:
+    :member-order: bysource

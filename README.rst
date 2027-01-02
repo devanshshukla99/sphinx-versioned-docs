@@ -2,9 +2,9 @@
 sphinx-versioned-docs
 =====================
 
-|build| |docs| |pypi-version| |python-versions| |license|
+|build| |python-versions| |license|
 
-|pypi-downloads| |conda-version| |conda-downloads|
+|pypi-version| |pypi-downloads| |conda-version| |conda-downloads|
 
 Build and self-host versioned Sphinx documentation from Git branches and tags.
 
@@ -47,13 +47,13 @@ Alternatively, install it through conda-forge:
 Quick start
 ===========
 
-If your Git repository contains a Sphinx project with its configuration at ``docs/conf.py``, simply run:
+If your Sphinx configuration is at ``docs/conf.py``, run this command from the root of your Git repository:
 
 .. code-block:: bash
 
    sphinx-versioned
 
-The generated documentation is placed in ``docs/_build`` by default, with each version in its own directory.
+By default, each version has its own directory under ``docs/_build``. For example, the home page for the ``main`` branch is ``docs/_build/main/index.html``.
 
 To customize the output directory:
 
@@ -102,10 +102,6 @@ This project originated as a fork of `Smile-SA/sphinx-versions <https://github.c
    :target: https://github.com/devanshshukla99/sphinx-versioned-docs/actions/workflows/main.yml
    :alt: CI
 
-.. |docs| image:: https://readthedocs.org/projects/sphinx-versioned-docs/badge/?version=latest
-    :target: https://sphinx-versioned-docs.readthedocs.io/en/latest/?badge=latest
-    :alt: Documentation Status
-
 .. |pypi-version| image:: https://img.shields.io/pypi/v/sphinx-versioned-docs
     :target: https://pypi.org/project/sphinx-versioned-docs/
     :alt: PyPI - Version
@@ -123,4 +119,4 @@ This project originated as a fork of `Smile-SA/sphinx-versions <https://github.c
    :alt: Anaconda - Downloads
 
 .. _theme gallery: https://devanshshukla99.github.io/sphinx-versioned-docs/main/theme-gallery/
-.. _documentation: https://sphinx-versioned-docs.readthedocs.io/en/latest/
+.. _documentation: https://devanshshukla99.github.io/sphinx-versioned-docs/

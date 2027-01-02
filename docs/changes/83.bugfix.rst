@@ -1,1 +1,0 @@
-Fixed the versions selector menu missing from all pages when building with Sphinx 9.0 or later.

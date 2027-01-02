@@ -53,10 +53,9 @@ As soon as the above things are complete, you can perform a sanity check run wit
 
 This should generate a preliminary documentation for your project.
 
-Once you are satisfied with sphinx-build and have successfully :ref:`installed <install>` the package,
-you can run the following command to generate the versioned documentation:
+Once you've :ref:`installed <install>` the package, return to the repository root and build the versioned documentation:
 
-.. code-block::
+.. code-block:: console
 
     $ sphinx-versioned
 

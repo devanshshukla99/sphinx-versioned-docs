@@ -1,1 +1,0 @@
-The version selector now links to the correct version from nested pages, even when branch or tag names contain slashes or special characters such as ``feature/#123``.

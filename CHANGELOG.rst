@@ -1,3 +1,68 @@
+2.0 (2027-01-02)
+=================================
+
+
+This release modernizes the project's build infrastructure, CLI, and version selector.
+It introduces native theme integrations, safer checkout and build operations, and updated Python and Sphinx requirements.
+
+Due to backwards incompatible changes, users upgrading from 1.x should review the changes listed below.
+
+Backwards Incompatible Changes
+------------------------------
+
+- The project now supports Python 3.11 through 3.14. (`#84 <https://github.com/devanshshukla99/sphinx-versioned-docs/pull/84>`__)
+- Sphinx 9.0.4 or later and Typer 0.25.1 or later are required. (`#87 <https://github.com/devanshshukla99/sphinx-versioned-docs/pull/87>`__)
+- CLI changes
+  ===========
+
+  The following command-line options have been renamed or removed.
+  Update existing commands and CI configurations accordingly.
+
+  =================================  ============================
+  Previous option                    Replacement
+  =================================  ============================
+  ``-O``                             ``-o`` or ``--output``
+  ``-rI``                            ``--reset-intersphinx``
+  ``-Sc``                            ``--sphinx-compatibility``
+  ``--quite``, ``--no-quite``         ``--quiet``, ``--no-quiet``
+  ``--log``, ``-log``                 ``--log-level``
+  =================================  ============================
+
+  The ``--verbose`` option now takes precedence over ``--quiet``.
+
+  Python callers must rename the ``quite`` configuration key to ``quiet``. (`#91 <https://github.com/devanshshukla99/sphinx-versioned-docs/pull/91>`__)
+
+
+Features
+--------
+
+- The JavaScript-based version selector has been replaced with a native HTML menu. (`#93 <https://github.com/devanshshukla99/sphinx-versioned-docs/pull/93>`__)
+- The version selector now integrates with PyData Sphinx Theme, Sphinx Book Theme, Furo, Alabaster, Shibuya, Sphinx Immaterial and Sphinx Awesome.
+  Other themes without a dedicated integration use a floating badge. (`#93 <https://github.com/devanshshukla99/sphinx-versioned-docs/pull/93>`__)
+
+
+Bug Fixes
+---------
+
+- Fixed the versions selector menu missing from all pages when building with Sphinx 9.0 or later. (`#83 <https://github.com/devanshshukla99/sphinx-versioned-docs/pull/83>`__)
+- Builds now resolve relative repository, config, and output paths against ``--chdir`` and run Sphinx from that directory.
+
+  Builds restore the original branch or detached HEAD after checkout failures and protect ignored files during checkouts. (`#89 <https://github.com/devanshshukla99/sphinx-versioned-docs/pull/89>`__)
+- The version selector now links to the correct version from nested pages, even when branch or tag names contain slashes or special characters such as ``feature/#123``. (`#90 <https://github.com/devanshshukla99/sphinx-versioned-docs/pull/90>`__)
+
+
+Added/Improved Documentation
+----------------------------
+
+- Add an automatically generated theme gallery demonstrating versioned documentation across supported Sphinx themes. (`#92 <https://github.com/devanshshukla99/sphinx-versioned-docs/pull/92>`__)
+
+
+Trivial/Internal Changes
+------------------------
+
+- CI now runs pre-commit hooks for linting, formatting, type checking, and spelling. (`#86 <https://github.com/devanshshukla99/sphinx-versioned-docs/pull/86>`__)
+
+
 1.4 (2024-08-17)
 ================
 
